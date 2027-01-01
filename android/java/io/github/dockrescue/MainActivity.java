@@ -100,7 +100,9 @@ public final class MainActivity extends Activity {
             try { out.write(data); } finally { out.close(); }
             where = "Download/Docktor/" + name;
         } else {
+            // Never replace an earlier backup.
             File f = new File(getExternalFilesDir(null), name);
+            for (int n = 1; f.exists(); n++) f = new File(getExternalFilesDir(null), n + "-" + name);
             FileOutputStream out = new FileOutputStream(f);
             try { out.write(data); } finally { out.close(); }
             where = f.getPath();

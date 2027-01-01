@@ -37,7 +37,13 @@ export class Hub {
     }
     throw new Error(`Display-Hub: keine Antwort auf Befehl 0x${cmd.toString(16)}.`);
   }
-  async fetch(cmd, offset, length) { await this.command(cmd, offset, length); return this.reg(DATA, length); }
+  // Picked up in 16-byte pieces: longer I2C reads timed out on a real dock's bridge.
+  async fetch(cmd, offset, length) {
+    await this.command(cmd, offset, length);
+    const out = new Uint8Array(length);
+    for (let o = 0; o < length; o += 16) out.set(await this.reg(DATA + o, Math.min(16, length - o)), o);
+    return out;
+  }
   async enable() {
     try { await this.command(C.disable); } catch { /* was not enabled */ }
     await this.command(C.enable, 0, 5, [...new TextEncoder().encode('PRIUS'), 0, 0, 0]);
@@ -141,5 +147,5 @@ export async function diagnose(d, bus, { log = () => {}, progress = () => {}, us
     log(`Display-Hub: Chip ${r.chipRaw.map((x) => x.toString(16).padStart(2, '0')).join(' ')}, Board 0x${r.board.toString(16)}, ${r.version || r.why}`);
     if (use) await use(hit.hub, r);
     return r;
-  } finally { await setLines(d, false); }
+  } finally { try { await setLines(d, false); } catch { /* unplugged; the power cycle resets them */ } }
 }

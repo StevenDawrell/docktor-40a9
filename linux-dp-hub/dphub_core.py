@@ -30,7 +30,10 @@ class HubError(Exception):
 
 
 def say(kind, **kw):
-    print(json.dumps({"type": kind, **kw}, ensure_ascii=False), flush=True)
+    try:
+        print(json.dumps({"type": kind, **kw}, ensure_ascii=False), flush=True)
+    except (OSError, ValueError):
+        pass  # Fenster weg: ein laufendes Schreiben darf daran nicht abbrechen
 
 
 class Aux:

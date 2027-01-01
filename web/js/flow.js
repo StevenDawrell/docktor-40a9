@@ -10,7 +10,8 @@ export const UNTESTED = new Set(['hx3t1', 'hx3t2', 'ccg4']);
 
 export class Flow {
   results = {};
-  constructor(transport, fw, ui) { this.t = transport; this.fw = fw; this.ui = ui; }
+  // pause: the long waits of the hub search, shortened by the tests
+  constructor(transport, fw, ui, pause = sleep) { this.t = transport; this.fw = fw; this.ui = ui; this.pause = pause; }
 
   set(id, r) { this.results[id] = r; this.ui.status(id, r); this.ui.log(`${id}: ${r.state}${r.version ? ' ' + r.version : ''}${r.why ? ' (' + r.why + ')' : ''}`); }
 
@@ -47,7 +48,7 @@ export class Flow {
 
   async check() {
     this.results = {};
-    this.set('dphub', { state: 'offsite' });
+    this.set('dphub', { state: 'idle' });
     if (await this.t.present(LOADER)) {
       for (const id of PARTS) if (id !== 'dphub') this.set(id, { state: 'unknown', why: 'Erst das Bridge-Update abschließen.' });
       this.set('bridge', { state: 'old', version: 'Update unterbrochen' });
@@ -90,6 +91,12 @@ export class Flow {
       catch (e) { this.set(id, { state: 'error', why: e.message }); throw e; }
       finally { this.ui.writing(false); }
     };
+    // Looks again right before writing: the dock may have been swapped since the check.
+    const still = async (look, write) => {
+      const r = await look();
+      if (r.state === 'old') return write(r);
+      if (r.state !== 'ok') throw new Error('Der Chip meldet sich anders als bei der Prüfung. Es wurde nichts geschrieben.');
+    };
     const loaderNow = await this.t.present(LOADER);
     if (!loaderNow && ['hx3t1', 'hx3t2', 'ccg4'].some(want)) {
       await this.#toBridge();
@@ -98,17 +105,18 @@ export class Flow {
         for (const p of [1, 0]) {
           const id = 'hx3t' + (p + 1), image = this.fw.hx3[p];
           if (want(id)) await run(id, 'USB-Hub ' + (p + 1), async () => {
-            const { state, now } = await D.hx3Check(bus, p, image, () => {});
-            if (state === 'old') await D.hx3Write(bus, p, image, now, prog(id), this.ui.backup);
+            await still(() => D.hx3Check(bus, p, image, () => {}), ({ now }) => D.hx3Write(bus, p, image, now, prog(id), this.ui.backup));
           });
         }
-        if (want('ccg4')) await run('ccg4', 'USB-PD-Controller', () => D.ccgWrite(bus, this.fw.ccg[this.results.ccg4.slot], this.results.ccg4.slot, prog('ccg4')));
+        if (want('ccg4')) await run('ccg4', 'USB-PD-Controller', () => still(() => D.ccgCheck(bus, this.fw.ccgId), ({ slot }) => D.ccgWrite(bus, this.fw.ccg[slot], slot, prog('ccg4'))));
       });
     }
-    if (want('audio')) await run('audio', 'Audio', () => this.use(AUDIO, (d) => D.audioWrite(d, this.fw.audio, prog('audio'))));
+    if (want('audio')) await run('audio', 'Audio', () => this.use(AUDIO, (d) => still(() => D.audioCheck(d), () => D.audioWrite(d, this.fw.audio, prog('audio')))));
     if (!loaderNow) await this.#power('Damit das Dock die neuen Daten lädt');
     if (want('bridge')) {
       if (!loaderNow) {
+        const now = await this.use(DOCK, (d) => D.bridgeCheck(d, this.fw.bridge));
+        if (now.state !== 'old') throw new Error('Die Bridge meldet sich anders als bei der Prüfung. Es wurde nichts geschrieben.');
         await this.use(DOCK, D.enterLoader);
         await sleep(1500);
         if (!await this.wait(LOADER)) throw new Error('Der Update-Modus der Bridge kam nicht hoch. Es wurde nichts geschrieben.');
@@ -124,11 +132,14 @@ export class Flow {
     await this.#toBridge();
     const log = (m) => this.ui.log(m);
     const progress = (f) => this.ui.progress('dphub', f);
-    const r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress }));
+    this.ui.step('Display-Hub suchen');
+    let r;
+    try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause })); }
+    catch (e) { r = { state: 'error', why: 'Der Display-Hub antwortet, die Abfrage brach aber ab: ' + e.message }; }
     if (r.now) { try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch { /* demo, or user cancelled */ } }
     if (r.state === 'offsite') {
       // Nothing answered on 0x39. Fall back to a broad scan of both buses.
-      const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log));
+      const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log, this.pause));
       if (scan.news.length) { this.set('dphub', { state: 'unknown', version: scan.news.join(', '), why: 'Eine andere Adresse hat geantwortet. Update von hier nicht möglich.' }); return scan; }
     }
     this.set('dphub', r);

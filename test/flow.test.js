@@ -1,21 +1,25 @@
-import test from 'node:test';
+import { describe, it as test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { Flow } from '../web/js/flow.js';
 import { SimTransport, demoFirmware } from '../web/js/sim.js';
 import { identify, prepare, MANIFEST, same } from '../web/js/firmware.js';
 import { DOCK, LOADER } from '../web/js/usb.js';
+import { fullImage } from '../web/js/dphub.js';
+import { Chip, image } from './hub-chip.js';
 
 const fw = demoFirmware();
 function rig(opts, f = fw) {
   const t = new SimTransport(f, opts), log = [], backups = {}; let cycles = 0;
   const ui = { status() {}, progress() {}, step() {}, writing() {}, log: (x) => log.push(x), backup: async (n, d) => { backups[n] = d; }, powerCycle: async () => { cycles++; t.powerCycle(); } };
-  return { t, flow: new Flow(t, f, ui), log, backups, cycles: () => cycles };
+  return { t, flow: new Flow(t, f, ui, async () => {}), log, backups, cycles: () => cycles };
 }
 const states = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.state]));
-const GOOD = { dphub: 'offsite', audio: 'ok', bridge: 'ok', ccg4: 'ok', hx3t1: 'ok', hx3t2: 'ok' };
+const GOOD = { dphub: 'idle', audio: 'ok', bridge: 'ok', ccg4: 'ok', hx3t1: 'ok', hx3t2: 'ok' };
 const all = (flow) => flow.plan().map((p) => p.id);
 
+// Side by side, because the time goes into short waits, not work.
+describe('flow', { concurrency: true }, () => {
 test('current dock: nothing to do, nothing written', async () => {
   const { flow, t } = rig({});
   assert.deepEqual(states(await flow.check()), GOOD);
@@ -111,4 +115,27 @@ test('display-hub search: no hub on 0x39, fall back and restore the lines', asyn
   // 0x39 stays silent in the sim; the broad fallback still turns up the extra address.
   assert.equal(b.flow.results.dphub.state, 'unknown');
   assert.equal(b.t.gpio, 0);
+});
+
+test('display-hub search finds a hub that only answers with the lines up', async () => {
+  // The first look ends unanswered and blocks the port. Without a reset the second look was blind.
+  const hub = new Chip(fullImage(image([3, 12, 5]))), { flow, t, backups } = rig({ hub });
+  await flow.check();
+  const r = await flow.searchDisplayHub();
+  assert.equal(r.state, 'old'); assert.equal(r.version, '3.12.005'); assert.equal(hub.erases, 0); assert.equal(t.gpio, 0);
+  assert.ok(same(backups['display-hub-sicherung.bin'], hub.flash));
+  assert.equal((await flow.check()).ccg4.state, 'ok'); // the other chips still answer afterwards
+});
+test('a hub that fails half way is reported, not thrown', async () => {
+  const hub = new Chip(fullImage(image([3, 12, 5]))); hub.run = () => { throw new Error('NAK'); };
+  const { flow } = rig({ hub });
+  assert.equal((await flow.searchDisplayHub()).state, 'error'); assert.match(flow.results.dphub.why, /antwortet/);
+});
+test('a dock swapped between check and update is not written', async () => {
+  const { flow, t } = rig({ audio: 'old', bridge: 'old' });
+  await flow.check();
+  t.audioMem[0x24] = 0xa0; await assert.rejects(flow.update(['audio']), /nichts geschrieben/);
+  t.build = 24; await assert.rejects(flow.update(['bridge']), /nichts geschrieben/);
+  assert.equal(t.writes.length, 0);
+});
 });

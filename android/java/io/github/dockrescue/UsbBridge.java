@@ -85,6 +85,13 @@ final class UsbBridge {
             }
             throw new IOException("USB-Schnittstelle fehlt.");
         }
+        if (op.equals("clear")) {
+            // Android has no clearHalt(). Selecting the interface setting again makes the kernel
+            // clear and resynchronise all its endpoints.
+            for (int i = 0; i < dev.getInterfaceCount(); i++)
+                if (dev.getInterface(i).getId() == a.getInt(1) && con.setInterface(dev.getInterface(i))) return "";
+            throw new IOException("USB-Schnittstelle ließ sich nicht zurücksetzen.");
+        }
         if (op.equals("ctrlIn")) {
             byte[] buf = new byte[a.getInt(5)];
             return hex(buf, check(con.controlTransfer(a.getInt(1), a.getInt(2), a.getInt(3), a.getInt(4), buf, buf.length, a.getInt(6))));

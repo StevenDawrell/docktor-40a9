@@ -34,6 +34,7 @@ export class AndroidTransport {
       claim: (n) => this.call('claim', h, n),
       bulkOut: (ep, data) => this.call('bulkOut', h, ep, hex(data), 2000),
       bulkIn: async (ep, len, to = 1500) => unhex(await this.call('bulkIn', h, ep, len, to)),
+      clear: (n) => this.call('clear', h, n), // all pipes of one interface
       async hidOut(id, body) { await claimHid(); await ctrlOut(0x21, 9, 0x200 | id, hid, [id, ...body]); },
       // len counts the report ID byte. The dock's 0xEF report comes without one.
       async hidIn(id, len, feature = false) {
@@ -61,10 +62,10 @@ export class WebTransport {
   // null = cannot tell: the browser only lists devices that were already granted
   async present([vid, pid]) { return (await this.list()).some((d) => d.vid === vid && d.pid === pid) || null; }
   async #grant(api, [vendorId, productId], what) {
+    if (!(api in navigator)) throw new Error('Dieser Browser kann ' + what + ' nicht erreichen. Nimm die Android-App.');
     const get = async () => (await navigator[api].getDevices()).find((d) => d.vendorId === vendorId && d.productId === productId);
     let d = await get();
     if (!d) {
-      if (!(api in navigator)) throw new Error('Dieser Browser kann ' + what + ' nicht erreichen. Nimm die Android-App.');
       await this.ask(what + ' freigeben', () => navigator[api].requestDevice({ filters: [{ vendorId, productId }] }));
       d = await get();
     }
@@ -86,6 +87,18 @@ export class WebTransport {
     if (hid) hid.oninputreport = (e) => pending.get(e.reportId)?.(new Uint8Array(e.data.buffer));
     const limit = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(what + ': keine Antwort'); })]);
     let early = null;
+    // WebUSB cannot cancel a transfer. One that timed out stays queued and would swallow the next
+    // answer, so the next read takes it over. Always a full packet, so that any answer fits.
+    const queued = new Map();
+    const receive = async (ep, to) => {
+      const p = queued.get(ep) || usb.transferIn(ep & 15, 64);
+      queued.set(ep, p); p.catch(() => {});
+      let late; const r = await Promise.race([p.catch((e) => { queued.delete(ep); throw e; }), new Promise((res) => { late = setTimeout(res, to); })]);
+      clearTimeout(late);
+      if (!r) throw new Error('USB: keine Antwort');
+      queued.delete(ep);
+      return new Uint8Array(check(r).data.buffer);
+    };
     return {
       vid, pid, bcdDevice: null,
       get interfaces() {
@@ -96,7 +109,14 @@ export class WebTransport {
       vendorOut: async (req, val, idx, data = []) => check(await (await needUsb()).controlTransferOut(setup('vendor', 'device', req, val, idx), Uint8Array.from(data))).bytesWritten,
       claim: async (n) => (await needUsb()).claimInterface(n),
       bulkOut: async (ep, data) => check(await usb.transferOut(ep & 15, data)).bytesWritten,
-      bulkIn: async (ep, len, to = 1500) => new Uint8Array(check(await limit(usb.transferIn(ep & 15, len), to, 'USB')).data.buffer),
+      bulkIn: (ep, len, to = 1500) => receive(ep, to),
+      async clear(n) {
+        for (const e of usb.configuration.interfaces.find((i) => i.interfaceNumber === n).alternate.endpoints) {
+          if (e.type !== 'bulk') continue;
+          await usb.clearHalt(e.direction, e.endpointNumber);
+          if (e.direction === 'in' && queued.has(e.endpointNumber | 128)) try { await receive(e.endpointNumber | 128, 50); } catch { /* nothing late */ }
+        }
+      },
       async hidOut(id2, body) {
         // WebHID has no GET_REPORT for input reports: listen before sending.
         if (id === AUDIO) early = new Promise((res) => pending.set(5, res));

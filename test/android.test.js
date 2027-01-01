@@ -19,6 +19,7 @@ test('full check and audio update through the native call format', async () => {
     }
     const { d, claimed } = dev.get(a[0]), hid = d.vid === 0x17ef && (d.pid === 0x3063 ? 3 : 1);
     if (op === 'close') return '';
+    if (op === 'clear') { await d.clear(a[1]); return ''; }
     if (op === 'claim') { claimed.add(a[1]); return ''; }
     if (op === 'ctrlOut') {
       const [, type, req, val, idx, data] = a, b = unhex(data);

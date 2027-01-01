@@ -98,7 +98,13 @@ export async function bridgeWrite(d, fw, progress, backup) {
   progress(1);
 }
 
-/* I2C behind the bridge, 04b4:5218. Port 0 and 1 are two I2C masters. */
+/* I2C behind the bridge, 04b4:5218. Port 0 and 1 are two I2C masters.
+   Measured on a real dock:
+   - A read nobody answers ends empty with note 25 01 00. After that the port stays dead
+     until its pipes are cleared and it gets reset command 0xC9.
+   - A write with stop to an address where nobody is still reports success. Only a read,
+     or a write without stop, tells whether a chip is there.
+   - 32-byte reads timed out, 16 and 28 bytes worked. */
 export async function i2c(d) {
   const ep = {};
   for (const n of [0, 1]) {
@@ -114,19 +120,32 @@ export async function i2c(d) {
     if (r.length && r[0] & 31) throw new Error('I2C-Fehler ' + hex(r));
   };
   const wv = (n, addr, flag) => (addr & 127 | n << 7) << 8 | flag;
+  // Same order as in the field script that worked: pipes, both resets, leftover notes.
+  const recover = async (n) => {
+    try { await d.clear(n); } catch { /* the reset alone may do */ }
+    for (const mode of [0, 1]) try { await d.vendorOut(0xc9, n << 15 | mode, 0); } catch { /* gone or not supported */ }
+    for (let i = 0; i < 4; i++) try { await d.bulkIn(ep[n].note, 3, 60); } catch { break; }
+  };
+  const guard = async (n, fn) => { try { return await fn(); } catch (e) { await recover(n); throw e; } };
+  // An earlier run may have left a port in the error state.
+  for (const n of [0, 1]) {
+    let bad = false;
+    for (const mode of [0, 1]) try { bad ||= !!((await d.vendorIn(0xc8, n << 15 | mode, 0, 3))[0] & 1); } catch { /* status is only a hint */ }
+    if (bad) await recover(n);
+  }
   return {
-    async write(n, addr, data, stop = true) {
+    write: (n, addr, data, stop = true) => guard(n, async () => {
       await d.vendorOut(0xc6, wv(n, addr, stop ? 1 : 0), data.length);
       await d.bulkOut(ep[n].out, Uint8Array.from(data));
       await note(n);
-    },
-    async read(n, addr, len) {
+    }),
+    read: (n, addr, len, timeout = 1500) => guard(n, async () => {
       await d.vendorOut(0xc7, wv(n, addr, 3), len);
-      const r = await d.bulkIn(ep[n].in, len);
+      const r = await d.bulkIn(ep[n].in, len, timeout);
       await note(n);
       if (r.length !== len) throw new Error('I2C: zu wenig Daten.');
       return r;
-    },
+    }),
   };
 }
 // Reads stalled once in the field after a long session, so retry whole blocks.
@@ -134,43 +153,46 @@ async function retry(fn) { for (let t = 0; ; t++) try { return await fn(); } cat
 
 /* Display-hub search. Lenovo raises bridge GPIOs before DP detection; the hub
    may only answer then. Writes no firmware, but the probe write and the GPIOs
-   change state, so this is not read-only. The hub's I2C protocol is not public,
-   so a new address stays a lead: Docktor never writes to it. */
+   change state, so this is not read-only. A new address stays a lead: Docktor
+   never writes anything else to it. */
 const DP_GPIOS = [7, 5, 10, 6, 11];
 const KNOWN = { 0x08: 'USB-PD (CCG4)', 0x51: 'USB-Hub-EEPROM (HX3)', 0x59: 'EEPROM-Kennseite (vermutet)' };
 async function setGpios(d, value) { for (const g of DP_GPIOS) await d.vendorOut(0xdb, g, value); }
-async function scanBus(bus, withProbe) {
+async function scanBus(bus) {
   const found = {};
   for (const port of [0, 1]) {
     for (let a = 8; a < 0x78; a++) {
       let ack = false;
-      try { await bus.read(port, a, 1); ack = true; } catch { /* NAK */ }
-      // CCG4 NAKs plain reads but ACKs writes, so the hub might too. EEPROMs (0x50-0x5f) are left out of the write probe.
-      if (!ack && withProbe && (a < 0x50 || a > 0x5f)) {
-        try { await bus.write(port, a, [0]); ack = true; } catch { /* NAK */ }
+      try { await bus.read(port, a, 1, 300); ack = true; } catch { /* NAK */ }
+      // CCG4 NAKs plain reads until a register is set, so the hub might too. Without stop,
+      // because a write with stop reports success even where no chip is. Not for EEPROMs (0x50-0x5f).
+      if (!ack && (a < 0x50 || a > 0x5f)) {
+        try { await bus.write(port, a, [0], false); ack = true; } catch { /* NAK */ }
+        // ends the open transfer, whatever comes back
+        if (ack) try { await bus.read(port, a, 1, 300); } catch { /* fine */ }
       }
       if (ack) (found[port] ||= []).push(a);
     }
   }
   return found;
 }
-export async function dphubScan(d, report) {
+export async function dphubScan(d, report, wait = sleep) {
   const bus = await i2c(d);
-  const base = await scanBus(bus, true);
+  const base = await scanBus(bus);
   report('Bus ohne DP-Signal: ' + describe(base));
   let raised = {};
   try {
     await setGpios(d, 1);
-    await sleep(5000);
-    raised = await scanBus(bus, true);
+    await wait(5000);
+    raised = await scanBus(bus);
     report('Bus mit DP-Signal: ' + describe(raised));
   } finally {
     try { await setGpios(d, 0); } catch { /* best effort */ }
   }
   const news = [];
   for (const port of [0, 1]) {
-    const before = new Set(base[port] || []);
-    for (const a of raised[port] || []) if (!before.has(a) && !(a in KNOWN)) news.push(`Port ${port} 0x${a.toString(16)}`);
+    // Also report what answered without the lines: the hub may be there all the time.
+    for (const a of new Set([...(base[port] || []), ...(raised[port] || [])])) if (!(a in KNOWN)) news.push(`Port ${port} 0x${a.toString(16)}`);
   }
   return { base, raised, news };
 }
@@ -226,12 +248,19 @@ function hpi(bus) {
     await write(reg, data);
     await sleep(wait);
     const end = Date.now() + 5000;
-    while (!((await read(0x06, 1))[0] & 1)) {
+    let code;
+    for (;;) {
+      // The chip may not answer on the bus while it writes its flash: ask again until time is up.
+      try {
+        if ((await read(0x06, 1))[0] & 1) {
+          code = (await read(0x7e, 2))[0];
+          await write(0x06, [1]);
+          if (!(code & 0x80)) break; // 0x80 and up are events, not the answer to this command
+        }
+      } catch (e) { if (Date.now() > end) throw e; }
       if (Date.now() > end) throw new Error('CCG4: keine Antwort auf ' + what + '.');
       await sleep(5);
     }
-    const code = (await read(0x7e, 2))[0];
-    await write(0x06, [1]);
     // 0x02 is success. The Termux script treated every non-zero answer as an error.
     if (code !== OK) throw new Error(`CCG4: ${what} abgelehnt (Code 0x${code.toString(16)}).`);
   };
