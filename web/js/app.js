@@ -15,7 +15,7 @@ const ABOUT = {
   ccg4: 'Handelt Strom und USB-C-Modus aus (CCG4). Ziel ist 1.3.40.',
   dphub: 'Verteilt das Bild auf die Monitore (Synaptics VMM2322). Lenovo aktualisiert ihn über den DisplayPort-Hilfskanal. Diese App probiert einen zweiten Weg über I2C, der am 40A9 noch nicht bestätigt ist: sie sucht, liest und sichert nur, sie schreibt nichts. Ein Monitor sollte angeschlossen und an sein.',
 };
-const WORD = { ok: 'aktuell', old: 'veraltet', newer: 'neuer als das Paket', unknown: 'nicht bewertet', error: 'Fehler', busy: 'wird geprüft', written: 'Neustart nötig', offsite: 'nicht gefunden', later: 'wird später geprüft', idle: '' };
+const WORD = { ok: 'aktuell', old: 'veraltet', newer: 'neuer als das Paket', unknown: 'nicht bewertet', error: 'Fehler', busy: 'wird geprüft', written: 'Neustart nötig', offsite: 'keine Antwort', later: 'wird später geprüft', idle: 'offen' };
 let files = {}, flow, demo = false, lines = [], busy = false;
 
 function log(s) { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + s); $('log').textContent = lines.join('\n'); }
@@ -24,7 +24,7 @@ function show(title, text = '', actions = []) {
   $('actions').replaceChildren(...actions.map(([label, fn, main]) => { const b = document.createElement('button'); b.textContent = label; if (main) b.className = 'main'; b.onclick = fn; return b; }));
 }
 const chip = (id) => document.querySelector(`[data-id=${id}]`);
-function paint(id, r) { const c = chip(id); c.dataset.state = r.state; c.querySelector('i').textContent = r.version && r.state !== 'busy' ? WORD[r.state] : WORD[r.state]; c.why = r.why; stage?.setState(id, r.state); }
+function paint(id, r) { const c = chip(id); c.dataset.state = r.state; c.querySelector('i').textContent = WORD[r.state]; c.why = [r.version && `Im Dock: ${r.version}.`, r.why].filter(Boolean).join(' '); stage?.setState(id, r.state); }
 function blank() { for (const id of PARTS) { const c = chip(id); delete c.dataset.state; c.querySelector('i').textContent = ''; c.why = ''; stage?.setState(id, 'idle'); } current = null; for (const id of PARTS) chip(id).removeAttribute('aria-current'); $('detail').textContent = 'Tippe auf einen Chip im Dock, um mehr zu erfahren.'; }
 let current = null;
 for (const id of PARTS) chip(id).onclick = () => {
@@ -82,6 +82,7 @@ function summary() {
   const back = ['Dock in den Normalbetrieb bringen', () => guarded(async () => { await flow.finish(); home('Fertig. Das Dock arbeitet wieder normal.'); })];
   const hub = ['Display-Hub suchen', () => guarded(async () => { await flow.searchDisplayHub(); summary(); })];
   const hubText = r.dphub?.now ? `Display-Hub: Version ${r.dphub.version || 'unbekannt'}. ${r.dphub.state === 'old' ? 'Er ist veraltet, das Update ist aber noch gesperrt. ' : ''}Bitte das Protokoll speichern und weitergeben.\n\n`
+    : r.dphub?.state !== 'idle' ? `Display-Hub: ${r.dphub?.why || WORD[r.dphub?.state]} Bitte das Protokoll speichern und weitergeben.\n\n`
     : 'Der Display-Hub war nicht dabei. Die Suche über I2C kann es versuchen, wenn ein Monitor angeschlossen und an ist.\n\n';
   if (!plan.length) {
     const open = PARTS.filter((id) => ['error', 'unknown', 'later'].includes(r[id]?.state));
@@ -90,7 +91,7 @@ function summary() {
     return;
   }
   const picked = new Set(plan.filter((p) => !p.untested).map((p) => p.id));
-  show(plan.length === 1 ? 'Ein Chip ist veraltet' : plan.length + ' Chips sind veraltet', (r.dphub?.now ? hubText : '') + (failed.length ? 'Nicht geprüft: ' + failed.map((id) => NAME[id]).join(', ') : ''));
+  show(plan.length === 1 ? 'Ein Chip ist veraltet' : plan.length + ' Chips sind veraltet', (r.dphub?.state !== 'idle' ? hubText : '') + (failed.length ? 'Nicht geprüft: ' + failed.map((id) => NAME[id]).join(', ') : ''));
   const go = document.createElement('button'); go.className = 'main'; go.textContent = 'Ausgewählte aktualisieren'; go.disabled = !picked.size;
   go.onclick = () => guarded(async () => { await flow.update([...picked]); summary(); });
   const normal = document.createElement('button'); normal.textContent = 'Nichts ändern'; normal.onclick = back[1];
@@ -136,6 +137,6 @@ function home(note = '') {
 }
 $('demo').onclick = () => { if (busy) return; demo = !demo; $('demo').textContent = demo ? 'Demo beenden' : 'Ohne Dock ausprobieren'; blank(); home(); };
 
-log('Docktor 0.1.0, ' + (native ? 'Android-App' : 'Browser') + ', ' + navigator.userAgent);
+log('Docktor 0.2.0, ' + (native ? 'Android-App' : 'Browser') + ', ' + navigator.userAgent);
 files = await store.load().catch(() => ({}));
 home();

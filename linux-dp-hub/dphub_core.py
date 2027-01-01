@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """DP-Hub-Werkzeug fuer das Lenovo ThinkPad USB-C Dock Gen 1 (40A9, "Duce").
 
 Spricht den Synaptics-MST-Hub ueber DisplayPort-AUX an (/dev/drm_dp_aux*).

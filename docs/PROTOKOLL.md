@@ -29,6 +29,10 @@ Bootloader: `E2` verbinden, `B2` lesen, `B3` 128 Byte schreiben, `BA` prüfen. F
 
 `C6` kündigt Schreiben an, `C7` Lesen. wValue = (Adresse | Port << 7) << 8 | Flags, wIndex = Länge. Daten per Bulk, Status per Interrupt.
 
+`C8` liest den Status (Bit 0: Fehler), `C9` setzt zurück, beide mit wValue = Port << 15 | Richtung (0 oder 1).
+
+Gemessen: Nach einem unbeantworteten Lesen (leere Daten, Status `25 01 00`) ist der Port tot, bis die Pipes gelöscht sind und `C9` für beide Richtungen kam. Schreiben mit Stop meldet auch ohne Chip Erfolg. Lesen von 32 Byte lief in den Timeout, 16 und 28 Byte gingen.
+
 - Port 0, `0x51`: EEPROM USB-Hub 1. Port 1, `0x51`: EEPROM USB-Hub 2. Version als Little Endian bei `0x2C`.
 - Port 0, `0x08`: CCG4 mit HPI.
 

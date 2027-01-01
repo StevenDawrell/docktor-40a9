@@ -136,7 +136,7 @@ export class Flow {
     let r;
     try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause })); }
     catch (e) { r = { state: 'error', why: 'Der Display-Hub antwortet, die Abfrage brach aber ab: ' + e.message }; }
-    if (r.now) { try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch { /* demo, or user cancelled */ } }
+    if (r.now) { try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch (e) { log('Sicherung nicht gespeichert: ' + e.message); } }
     if (r.state === 'offsite') {
       // Nothing answered on 0x39. Fall back to a broad scan of both buses.
       const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log, this.pause));

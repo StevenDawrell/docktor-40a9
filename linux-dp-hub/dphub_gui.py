@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """Fenster fuer dphub_core.py (GTK 3). Laeuft als normaler Benutzer, nur der Kern per pkexec."""
 import json, os, shutil, subprocess, sys, threading
 import gi

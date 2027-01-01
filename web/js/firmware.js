@@ -72,7 +72,7 @@ export async function identify(files) {
       continue;
     }
     let data = f.data;
-    if (/^fwupdate.*\.exe$/i.test(base)) data = await extractPtc(data);
+    if (/^fwupdate.*\.exe$/i.test(base)) try { data = await extractPtc(data); } catch { /* rejected below, the other files still count */ }
     const id = byHash[await sha256(data)];
     if (id) found[id] = data;
     else if (Object.values(MANIFEST).some((m) => m.name.toLowerCase() === base.toLowerCase()) || /^fwupdate/i.test(base)) rejected.push(base);
