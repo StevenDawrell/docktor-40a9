@@ -40,4 +40,17 @@ Ablauf: Metadatenzeile des nicht laufenden Platzes leeren, alle Zeilen schreiben
 
 ## Display-Hub
 
-Hängt am DisplayPort-AUX-Kanal. Android, WebUSB und WebHID geben ihn nicht frei. Siehe `linux-dp-hub/`.
+Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nicht freigeben. Siehe `linux-dp-hub/`.
+
+**Zweiter Weg über I2C, am 40A9 noch nicht bestätigt** (`web/js/dphub.js`):
+
+| Baustein | Herkunft | Sicherheit |
+|---|---|---|
+| Synaptics-Hubs lassen sich über USB und I2C aktualisieren | fwupd, Plugin `dell-dock` (Dell WD19 und Nachfolger) | belegt, aber für andere Hub-Familien |
+| Adresse `0x39` (8 Bit: `0x72`) | Vorgabewert in Lenovos `VmmUpdater.exe`, gleicher Wert in fwupd | belegt als Vorgabe |
+| Register `0x200114` gibt es in der Familie Leaf | Lenovos `VmmUpdater.exe` unterscheidet damit Leaf von Tesla | belegt |
+| Briefkasten ab `0x200110`, Auslöser `0x2000FC` | fwupd, Familie Panamera | für Leaf abgeleitet |
+| Leitungen 7, 5, 10, 6, 11 über `0xDB` | Disassemblierung von `ccg4_dock_fw_update.exe -g` | belegt |
+| Hub hängt an einem der beiden I2C-Ports | | offen. Ein früherer Scan bekam auf `0x39` keine Antwort, die Leitungen waren dabei vermutlich nicht gesetzt |
+
+Ablauf: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, käme ein Update in Frage.
