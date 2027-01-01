@@ -57,4 +57,4 @@ Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nich
 | Leitungen 7, 5, 10, 6, 11 über `0xDB` | Disassemblierung von `ccg4_dock_fw_update.exe -g` | belegt |
 | Hub hängt an einem der beiden I2C-Ports | | offen. Ein früherer Scan bekam auf `0x39` keine Antwort, die Leitungen waren dabei vermutlich nicht gesetzt |
 
-Ablauf: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, käme ein Update in Frage.
+Ablauf: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, gibt die App das Schreiben frei: Sicherung ablegen, 32 Bytes hinter der Firmware zur Probe schreiben (`0xFF80` aufwärts, nur wo leer), ganzen Chip löschen (Befehl `0x14`, Länge 2, `FF FF`), 5 s warten, in 32-Byte-Blöcken schreiben, Prüfsumme und Inhalt vergleichen. Bisher nur gegen einen simulierten Hub erprobt.

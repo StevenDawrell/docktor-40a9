@@ -138,7 +138,7 @@ export class Flow {
     const progress = (f) => this.ui.progress('dphub', f);
     this.ui.step('Display-Hub suchen');
     let r;
-    try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause, goal: this.goal })); }
+    try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause, goal: this.goal, hold: () => this.stuck })); }
     catch (e) { r = { state: 'error', why: 'Der Display-Hub antwortet, die Abfrage brach aber ab: ' + e.message }; }
     if (r.now) {
       let saved = true;
@@ -146,7 +146,7 @@ export class Flow {
       this.hub = { r, saved };
       return this.judgeDisplayHub();
     }
-    if (r.state === 'offsite') {
+    if (r.state === 'offsite' && !this.stuck) { // the scan drops the lines at its end
       // Nothing answered on 0x39. Fall back to a broad scan of both buses.
       const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log, this.pause));
       if (scan.news.length) { this.set('dphub', { state: 'unknown', version: scan.news.join(', '), why: 'Eine andere Adresse hat geantwortet. Update von hier nicht möglich.' }); return scan; }
@@ -165,15 +165,19 @@ export class Flow {
     let unlock;
     const talks = passed('Zweimal gleich gelesen', 'Prüfsumme gesamt', 'Prüfsumme Teilbereich', 'Firmwaredatei 3.13.005', 'Sicherung gespeichert');
     // An update that broke off leaves no valid image, or one that only looks valid at the start.
-    const broken = journal?.open && r.sha !== this.goal && !sameFirmware(r.now, journal.backup) && (!validImage(r.now) || !!file && torn(r.now, journal.backup, fullImage(file)));
+    // A mixture of both images proves it even if the note was closed meanwhile by a second dock with the same old firmware.
+    const whole = !!journal && (r.sha === this.goal ? sameFirmware(r.now, fullImage(file || r.now)) : sameFirmware(r.now, journal.backup));
+    const broken = !!journal?.backup && r.sha !== this.goal && !whole && (journal.open && !validImage(r.now) || !!file && torn(r.now, journal.backup, fullImage(file)));
     if (broken) { if (talks && [BOARD, 0, 0xffff].includes(r.board)) unlock = 'repair'; }
     else if (r.state === 'old') {
       check('Kein anderes Update offen', !journal?.open || sameFirmware(r.now, journal.backup), 'es darf kein abgebrochenes Update von einem anderen Dock geben');
       if (checks.every((c) => c.ok)) unlock = 'update';
     }
-    if (r.sha === this.goal && journal?.open && sameFirmware(r.now, fullImage(file || r.now))) await this.ui.journal.save({ ...journal, open: false });
+    // The chip holds complete firmware, old or new: nothing is open any more.
+    if (journal?.open && whole && passed('Zweimal gleich gelesen', 'Prüfsumme gesamt')) { await this.ui.journal.save({ ...journal, open: false }); this.stuck = false; }
+    if (broken) this.stuck = true;
     this.ui.log('Freigabe zum Schreiben: ' + (unlock === 'update' ? 'ja, alle Prüfungen bestanden' : unlock === 'repair' ? 'ja, abgebrochenes Update fortsetzen' : 'nein, ' + (r.state === 'old' || broken ? checks.filter((c) => !c.ok).map((c) => c.name).join(', ') : r.state === 'ok' ? 'schon aktuell' : r.why || r.state)));
-    const res = { ...r, checks, unlock, broken: !!broken, ...(broken ? { state: 'old', version: 'Update unterbrochen' } : {}) };
+    const res = { ...r, checks, unlock, broken, ...(broken ? { state: 'old', version: 'Update unterbrochen' } : {}) };
     this.set('dphub', res);
     return res;
   }
@@ -189,19 +193,20 @@ export class Flow {
       await this.ui.journal.save({ open: true, time: new Date().toISOString(), backup });
       const back = await this.ui.journal.load();
       if (!back?.open || !same(back.backup, backup)) throw new Error('Die Sicherung ließ sich auf dem Gerät nicht ablegen. Es wurde nichts geschrieben.');
+      this.stuck = true; // from here on until the chip verifiably holds complete firmware
       log('Sicherung in der App abgelegt, SHA-256 ' + await sha256(backup));
     };
     let result = new Error('Der Display-Hub antwortet nicht mehr. Es wurde nichts geschrieben.');
     try {
       await this.#toBridge();
       await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), {
-        log, wait: this.pause, goal: this.goal, progress: (f) => this.ui.progress('dphub', f),
+        log, wait: this.pause, goal: this.goal, hold: () => this.stuck, progress: (f) => this.ui.progress('dphub', f),
         // Runs while the lines are up. The dock may have been swapped since the search, so compare everything again.
         use: async (hub, r) => {
           if (r.board !== seen.board || r.sha !== seen.sha || !same(r.now, seen.now)) throw new Error('Der Display-Hub meldet sich anders als bei der Prüfung. Es wurde nichts geschrieben.');
           log('Display-Hub unverändert seit der Prüfung, Schreiben beginnt');
-          await writeHub(hub, file, r.now, { ...(repair ? { backup: journal.backup } : {}), secure, goal: this.goal, log, progress: (f) => this.ui.progress('dphub', f) });
-          result = null;
+          try { await writeHub(hub, file, r.now, { ...(repair ? { backup: journal.backup } : {}), secure, goal: this.goal, log, progress: (f) => this.ui.progress('dphub', f) }); } catch (e) { if (e.intact) this.stuck = false; throw e; }
+          this.stuck = false; result = null;
         },
       }));
       if (result) throw result;

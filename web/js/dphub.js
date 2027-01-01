@@ -152,7 +152,7 @@ export async function tryWrite(hub, now, log = () => {}, progress = () => {}) {
   const at = SLOTS.find((o) => blank(now.slice(o, o + 32)));
   if (at === undefined) {
     if (SLOTS.some((o) => same(now.slice(o, o + 32), PATTERN))) { log('Schreibtest: in früheren Läufen schon bestanden, kein freier Platz mehr'); return now; }
-    throw new Error('Display-Hub: kein freier Platz für den Schreibtest. Die Firmware wurde nicht angefasst.');
+    throw Object.assign(new Error('Display-Hub: kein freier Platz für den Schreibtest. Die Firmware wurde nicht angefasst.'), { intact: true });
   }
   const want = now.slice(); want.set(PATTERN, at);
   await hub.program(at, PATTERN);
@@ -160,8 +160,9 @@ export async function tryWrite(hub, now, log = () => {}, progress = () => {}) {
   if (same(got, want) && await hub.checksum(SIZE) === sum(want)) { log(`Schreibtest: bestanden bei 0x${at.toString(16)}, alles andere unverändert`); return want; }
   const off = got.findIndex((x, i) => x !== want[i]);
   log(`Schreibtest: NICHT bestanden, erste Abweichung 0x${off.toString(16)}, am Testplatz ${h2(got.slice(at, at + 32))}`);
-  throw new Error(sameFirmware(got, now) ? 'Display-Hub: Der Schreibtest ist fehlgeschlagen. Die Firmware wurde nicht gelöscht und ist unverändert.'
-    : 'Display-Hub: Der Schreibtest hat an der falschen Stelle geschrieben. Dock am Strom lassen und das Protokoll weitergeben.');
+  const intact = sameFirmware(got, now);
+  throw Object.assign(new Error(intact ? 'Display-Hub: Der Schreibtest ist fehlgeschlagen. Die Firmware wurde nicht gelöscht und ist unverändert.'
+    : 'Display-Hub: Der Schreibtest hat an der falschen Stelle geschrieben. Dock am Strom lassen und das Protokoll weitergeben.'), { intact });
 }
 
 async function program(hub, img, progress, log) {
@@ -228,11 +229,12 @@ export async function write(hub, file, now, { backup = now, secure, progress = (
 
 /**
  * The whole search in maintenance mode: d = opened bridge (04b4:5218), bus = i2c(d).
- * Calls use(hub, result) while the lines are still up, for a later update. Always drops the lines again.
+ * Calls use(hub, result) while the lines are still up, for an update. Drops the lines again, unless hold() says no:
+ * nobody has shown what they do to the hub, and one without complete firmware must not be reset or lose power.
  */
-export async function diagnose(d, bus, { log = () => {}, progress = () => {}, use = null, wait = sleep, goal = GOAL } = {}) {
+export async function diagnose(d, bus, { log = () => {}, progress = () => {}, use = null, wait = sleep, goal = GOAL, hold = () => false } = {}) {
   const say = (r) => log('Display-Hub: ' + (r ? `Antwort auf Port ${r.hub.port}, Adresse 0x39, Status ${Array.from(r.boot, (x) => x.toString(16).padStart(2, '0')).join(' ')}` : 'keine Antwort auf 0x39'));
-  log('Leitungen im Ruhezustand');
+  log('Suche, ohne Leitungen zu ändern');
   let hit = await find(bus, wait, log); say(hit);
   try {
     if (!hit) { await setLines(d, true); await wait(5000); log('Leitungen 5, 6, 7, 10, 11 gesetzt, wie bei Lenovos Display-Update'); hit = await find(bus, wait, log); say(hit); }
@@ -240,5 +242,8 @@ export async function diagnose(d, bus, { log = () => {}, progress = () => {}, us
     const r = await inspect(hit.hub, progress, log, goal);
     if (use) await use(hit.hub, r);
     return r;
-  } finally { try { await setLines(d, false); } catch { /* unplugged; the power cycle resets them */ } }
+  } finally {
+    if (hold()) log('Leitungen bleiben gesetzt, weil das Display-Update noch offen ist');
+    else try { await setLines(d, false); } catch { /* unplugged; the power cycle resets them */ }
+  }
 }

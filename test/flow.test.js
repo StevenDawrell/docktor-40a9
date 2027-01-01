@@ -175,9 +175,27 @@ test('display hub: cable pulled while writing, then continued from the stored ba
     assert.equal((await r.flow.writeDisplayHub()).state, 'ok'); assert.equal(r.journal().open, false); assert.ok(same(hub.flash, fullImage(leaf)));
   }
 });
+test('display hub: a failed or interrupted write test leaves nothing open', async () => {
+  const a = oldHub(), r = await search(a); a.onWrite = () => { a.bad = 1; };
+  await assert.rejects(r.flow.writeDisplayHub(), /Schreibtest/); assert.equal(a.erases, 0); assert.equal(r.journal().open, false);
+  const b = oldHub(), q = await search(b), devices = q.t.devices; b.onWrite = () => { q.t.devices = new Set(); };
+  await assert.rejects(q.flow.writeDisplayHub()); assert.equal(b.erases, 0); assert.equal(q.journal().open, true);
+  q.t.devices = devices; b.onWrite = null; await q.flow.check(); assert.equal(q.flow.stuck, true);
+  await q.flow.searchDisplayHub(); assert.equal(q.flow.stuck, false); assert.equal(q.journal().open, false); assert.equal(q.flow.results.dphub.unlock, 'update');
+});
+test('display hub: a second dock with the same old firmware does not take away the repair of the first', async () => {
+  const a = oldHub(), r = await search(a), devices = r.t.devices; let n = 0;
+  a.onWrite = () => { if (++n === 1000) r.t.devices = new Set(); };
+  await assert.rejects(r.flow.writeDisplayHub(), /abgerissen/); r.t.devices = devices; a.onWrite = null;
+  r.t.hub = oldHub(); await r.flow.check(); await r.flow.searchDisplayHub(); assert.equal(r.flow.results.dphub.unlock, 'update'); assert.equal(r.flow.stuck, false);
+  r.t.hub = a; await r.flow.check(); await r.flow.searchDisplayHub(); assert.equal(r.flow.results.dphub.unlock, 'repair'); assert.equal(r.flow.stuck, true);
+  assert.equal((await r.flow.writeDisplayHub()).state, 'ok'); assert.ok(same(a.flash, fullImage(leaf)));
+});
 test('display hub: update and restore both fail, the chance to continue stays', async () => {
   const hub = oldHub(), r = await search(hub); hub.onWrite = () => { hub.bad = hub.erases ? 1 : 0; };
   await assert.rejects(r.flow.writeDisplayHub(), /NICHT vom Strom/); assert.equal(r.journal().open, true); assert.equal(r.cycles(), 0);
+  assert.equal(r.t.gpio, 1); await r.flow.searchDisplayHub(); assert.equal(r.t.gpio, 1); // the lines stay as they are
+  hub.onWrite = null; hub.bad = 0; assert.equal((await r.flow.writeDisplayHub()).state, 'ok'); assert.equal(r.t.gpio, 0);
 });
 test('a dock swapped between check and update is not written', async () => {
   const { flow, t } = rig({ audio: 'old', bridge: 'old' });

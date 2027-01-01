@@ -90,7 +90,9 @@ I2C über die Bridge nutzt Vendor-Out `0xC6` (Schreiben) / `0xC7` (Lesen), `wVal
 
 ### 3.6 Display-Hub — Synaptics VMM2322 "Leaf" **[fwupd]/[abgeleitet]**
 
-Lenovo beschreibt ihn über den DisplayPort-AUX-Kanal, den weder Android noch der Browser freigibt. Wir rekonstruieren einen **zweiten Weg über I2C auf Adresse `0x39`** (8 Bit: `0x72`) — den Vorgabewert in Lenovos `VmmUpdater.exe` und in fwupd — mit dem Briefkasten-Protokoll aus fwupds `dell-dock` (Panamera/WD19) und `synaptics-mst`: Briefkasten bei `0x200110`, Auslöser `0x2000FC`, Daten `0x200120`, Board-Kennung `0x0213`. Lenovos `ccg4_dock_fw_update.exe -g` hebt die GPIO-Leitungen 7, 5, 10, 6, 11 (Vendor-Out `0xDB`) vor der DisplayPort-Erkennung; wir tun dasselbe, wenn der Hub schweigt. **Am 40A9 ist das unbestätigt**, der Hub hat nur einen Firmware-Platz (kein Rückfall), und darum sucht, erkennt und sichert die App nur — sie schreibt ihn nicht.
+Lenovo beschreibt ihn über den DisplayPort-AUX-Kanal, den weder Android noch der Browser freigibt. Wir rekonstruieren einen **zweiten Weg über I2C auf Adresse `0x39`** (8 Bit: `0x72`) — den Vorgabewert in Lenovos `VmmUpdater.exe` und in fwupd — mit dem Briefkasten-Protokoll aus fwupds `dell-dock` (Panamera/WD19) und `synaptics-mst`: Briefkasten bei `0x200110`, Auslöser `0x2000FC`, Daten `0x200120`, Board-Kennung `0x0213`. Lenovos `ccg4_dock_fw_update.exe -g` hebt die GPIO-Leitungen 7, 5, 10, 6, 11 (Vendor-Out `0xDB`) vor der DisplayPort-Erkennung; wir tun dasselbe, wenn der Hub schweigt. **Am 40A9 ist das unbestätigt**, der Hub hat nur einen Firmware-Platz (kein Rückfall). Darum entscheidet die App offline auf dem Handy, ob sie das Schreiben überhaupt anbietet. Der Knopf erscheint nur, wenn der Hub antwortet, seine Board-Kennung `0x0213` ist, zwei vollständige Lesedurchgänge gleich sind, die Prüfsummen des Hubs für den ganzen Flash *und* für einen Teilbereich stimmen (das zeigt, dass Offset und Länge so gemeint sind, wie wir denken), der Inhalt eine gültige 40A9-Firmware älter als `3.13.005` ist, Lenovos Datei zu ihrer SHA-256 passt und die Sicherung gespeichert ist. Nach dem Knopfdruck wiederholt die App die Erkennung, schreibt zur Probe 32 Bytes in den unbenutzten Rest hinter der Firmware und löscht, schreibt und liest erst dann zurück. Scheitert das, schreibt sie die Sicherung zurück. Ein abgebrochenes Schreiben lässt sich mit der Sicherung in der App fortsetzen.
+
+Zwei Dinge lassen sich vorher nicht beurteilen: ob das **Löschen des Chips** an diesem Hub funktioniert und ob er **mit der neuen Firmware startet**. Beides zeigt sich erst, wenn es passiert. Alles steht in einer Protokolldatei, die einen Neustart der App übersteht.
 
 Alle Register im Detail stehen in **[docs/PROTOKOLL.md](docs/PROTOKOLL.md)**.
 
@@ -106,9 +108,9 @@ Alle Register im Detail stehen in **[docs/PROTOKOLL.md](docs/PROTOKOLL.md)**.
 | Bridge CY7C65210 | echte Docks | ein echtes Dock | **[gemessen]** |
 | USB-Hubs HX3 x2 | echte Docks | nur simuliert | **[abgeleitet]**, noch nicht auf Hardware |
 | USB-PD CCG4 | echte Docks | nur simuliert | **[abgeleitet]**, noch nicht auf Hardware |
-| Display-Hub VMM2322 | nur Suche | nicht versucht | **[abgeleitet]**, I2C-Weg am 40A9 unbestätigt |
+| Display-Hub VMM2322 | simuliert | simuliert, nur nach bestandenen Prüfungen freigegeben | **[abgeleitet]**, I2C-Weg am 40A9 unbestätigt |
 
-Die **App spiegelt diese Tabelle**: Nur simuliert erprobte Schreibwege sind abgewählt und gekennzeichnet, und der Display-Hub wird nur gelesen und gesichert. Keine dieser Grenzen verschwindet hinter Werbesprache.
+Die **App spiegelt diese Tabelle**: Nur simuliert erprobte Schreibwege sind abgewählt und gekennzeichnet, und der Display-Hub hat einen eigenen Knopf, der erst erscheint, wenn alle Prüfungen aus Abschnitt 3.6 bestanden sind. Keine dieser Grenzen verschwindet hinter Werbesprache.
 
 ### 4.2 Zwei Fehler im Feldskript
 
@@ -182,7 +184,7 @@ Der Simulator (`web/js/sim.js`) bildet das Dock auf der Ebene der USB-Transfers 
 
 - Geschrieben werden nur Dateien, deren **SHA-256 zum Lenovo-Paket 3.7.04** passt.
 - **Neuere Firmware wird nie überschrieben** (es gibt Docks mit CCG4 `1.3.45` und HX3 `1.17.7.183`).
-- Alles Geschriebene wird **zurückgelesen**; der CCG4 prüft selbst; Bridge und Hubs werden vorher gesichert; der Display-Hub würde vor jedem künftigen Schreiben gesichert.
+- Alles Geschriebene wird **zurückgelesen**; der CCG4 prüft selbst; Bridge und Hubs werden vorher gesichert; der Display-Hub wird vor dem Löschen in eine Datei und in der App gesichert.
 - Beim CCG4 wird nur der **nicht laufende** Firmware-Platz beschrieben — der laufende bleibt als Rückfall.
 - Ein abgebrochenes Audio- oder Bridge-Update wird **erkannt und fortgesetzt**.
 
