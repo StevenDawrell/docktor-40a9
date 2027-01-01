@@ -1,0 +1,11 @@
+build/
+node_modules/
+*.jks
+*.cyacd
+*.img
+*.eeprom
+*.exe
+*.PTC
+*.bin
+*.zip
+OpenRouter*

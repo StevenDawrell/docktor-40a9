@@ -1,0 +1,12 @@
+// Keeps the picked firmware files on this device (IndexedDB).
+const open = () => new Promise((res, rej) => {
+  const r = indexedDB.open('docktor', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('fw');
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const run = async (mode, fn) => {
+  const db = await open();
+  return new Promise((res, rej) => { const tx = db.transaction('fw', mode), q = fn(tx.objectStore('fw')); tx.oncomplete = () => { db.close(); res(q.result); }; tx.onerror = () => rej(tx.error); });
+};
+export const load = async () => (await run('readonly', (s) => s.get('files'))) || {};
+export const save = (files) => run('readwrite', (s) => s.put(files, 'files'));

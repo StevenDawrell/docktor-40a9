@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'">
+<meta name="theme-color" content="#c9d3d0">
+<title>Docktor 40A9</title>
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<main>
+  <header><h1>Docktor</h1><p>Firmware für das ThinkPad USB-C Dock 40A9</p></header>
+
+  <section id="board" aria-label="Chips im Dock">
+    <span class="port" aria-hidden="true"></span>
+    <button class="chip" data-id="ccg4"><b>USB-PD</b><i></i></button>
+    <button class="chip" data-id="hx3t1"><b>USB-Hub 1</b><i></i></button>
+    <button class="chip" data-id="hx3t2"><b>USB-Hub 2</b><i></i></button>
+    <button class="chip" data-id="bridge"><b>Bridge</b><i></i></button>
+    <button class="chip" data-id="audio"><b>Audio</b><i></i></button>
+    <button class="chip" data-id="dphub"><b>Display-Hub</b><i></i></button>
+  </section>
+  <p id="detail" role="status">Tippe auf einen Chip, um mehr zu erfahren.</p>
+
+  <section id="now" aria-live="polite">
+    <h2 id="title"></h2>
+    <p id="text"></p>
+    <progress id="bar" max="1" hidden></progress>
+    <ul id="files" hidden></ul>
+    <div id="choice"></div>
+    <div id="actions"></div>
+  </section>
+
+  <details><summary>Protokoll</summary><pre id="log"></pre><button id="savelog" class="quiet">Protokoll speichern</button></details>
+  <p class="foot">Privates Projekt, kein Produkt von Lenovo. Ein Firmware-Update kann ein Dock beschädigen. <button id="demo" class="link">Ohne Dock ausprobieren</button></p>
+</main>
+<input id="pick" type="file" multiple hidden>
+<script type="module" src="js/app.js"></script>
+</html>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <usb-device vendor-id="6127" product-id="12384" /> <!-- 17ef:3060 dock -->
+    <usb-device vendor-id="6127" product-id="12387" /> <!-- 17ef:3063 audio -->
+    <usb-device vendor-id="1204" product-id="21016" /> <!-- 04b4:5218 bridge mode -->
+    <usb-device vendor-id="1204" product-id="250" />   <!-- 04b4:00fa boot loader -->
+</resources>

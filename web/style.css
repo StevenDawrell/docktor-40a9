@@ -1,0 +1,47 @@
+/* The circuit board is the interface: solder mask, copper, silkscreen. The rest stays quiet. */
+:root { --case: #c9d3d0; --ink: #10211c; --mask: #0d5a48; --mask-deep: #083f33; --copper: #d99a5b; --silk: #f2f6f1; --bad: #a3190f; --soft: #3f544d;
+  font: 17px/1.5 system-ui, Roboto, sans-serif; color: var(--ink); background: var(--case); }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 34rem; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) 1rem 2rem; }
+h1, h2, .chip b { font-family: "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", system-ui, sans-serif; }
+h1 { font-size: 2.6rem; line-height: 1; margin: .4rem 0 .2rem; letter-spacing: -.02em; }
+h2 { font-size: 1.55rem; line-height: 1.2; margin: 0 0 .4rem; }
+header p { margin: 0 0 1rem; color: var(--soft); }
+
+#board { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.1rem .8rem; padding: 1.5rem 1.1rem 1.5rem 2rem; border-radius: 1.4rem .4rem .4rem 1.4rem;
+  background: radial-gradient(circle at 97% 7%, var(--case) 0 .32rem, var(--copper) .34rem .5rem, transparent .52rem), radial-gradient(circle at 97% 93%, var(--case) 0 .32rem, var(--copper) .34rem .5rem, transparent .52rem),
+    repeating-linear-gradient(90deg, transparent 0 22px, var(--mask-deep) 22px 24px), var(--mask); }
+.port { position: absolute; left: -.35rem; top: 50%; width: 1rem; height: 3.4rem; margin-top: -1.7rem; border-radius: .5rem; background: #8b9794; border: .2rem solid #5d6966; }
+.chip { grid-column: span 2; min-height: 5.2rem; padding: .5rem .55rem; text-align: left; font: inherit; color: var(--silk); background: #1b2321; border: 0; border-radius: .2rem; cursor: pointer; position: relative;
+  box-shadow: 0 0 0 .22rem var(--mask), 0 0 0 .34rem var(--copper); }
+.chip[data-id=ccg4] { grid-column: 1 / 3; } .chip[data-id=dphub] { grid-column: span 2; }
+.chip::before { content: ""; position: absolute; right: .45rem; top: .45rem; width: .6rem; height: .6rem; border-radius: 50%; background: #55605c; }
+.chip b { display: block; font-size: 1.02rem; line-height: 1.15; padding-right: .8rem; }
+.chip i { font-style: normal; font-size: .84rem; line-height: 1.25; display: block; margin-top: .3rem; color: #c3d0ca; overflow-wrap: anywhere; }
+.chip[data-state=ok]::before, .chip[data-state=newer]::before { background: #6fe08f; }
+.chip[data-state=old]::before, .chip[data-state=written]::before { background: #ffc24b; }
+.chip[data-state=error]::before { background: #ff6a5a; }
+.chip[data-state=busy]::before { background: #fff; animation: blink .7s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .15; } }
+#detail { margin: .8rem 0 1.6rem; color: var(--soft); font-size: .95rem; }
+
+#now p { margin: 0 0 1rem; white-space: pre-line; }
+#actions { display: flex; flex-wrap: wrap; gap: .7rem; }
+button { font: inherit; }
+#actions button { min-height: 3.1rem; padding: .6rem 1.3rem; border-radius: .5rem; border: .12rem solid var(--ink); background: transparent; color: var(--ink); font-weight: 600; cursor: pointer; }
+#actions button.main { background: var(--ink); color: var(--silk); flex: 1 1 100%; }
+#actions button:disabled { opacity: .45; }
+:focus-visible { outline: .2rem solid var(--bad); outline-offset: .2rem; }
+progress { width: 100%; height: .8rem; margin: 0 0 1rem; appearance: none; border: 0; background: #aebcb7; border-radius: .4rem; overflow: hidden; }
+progress::-webkit-progress-bar { background: #aebcb7; } progress::-webkit-progress-value { background: var(--mask); }
+#files { list-style: none; padding: 0; margin: 0 0 1rem; font-size: .95rem; }
+#files li { padding: .3rem 0; overflow-wrap: anywhere; } #files li.missing { color: var(--bad); }
+#choice label { display: grid; grid-template-columns: 1.6rem 1fr; gap: .5rem; padding: .5rem 0; } #choice input { width: 1.3rem; height: 1.3rem; margin: .15rem 0 0; accent-color: var(--mask); }
+#choice small { display: block; color: var(--bad); font-size: .9rem; } #choice:not(:empty) { margin-bottom: 1rem; }
+details { margin-top: 2.2rem; } summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; max-height: 16rem; overflow: auto; }
+.quiet, .link { border: 0; background: none; color: inherit; text-decoration: underline; padding: .5rem 0; cursor: pointer; }
+.foot { margin-top: 1.5rem; font-size: .88rem; color: var(--soft); }
+@media (max-width: 22rem) { .chip { grid-column: span 3 !important; } }
+@media (prefers-reduced-motion: reduce) { .chip::before { animation: none !important; } }

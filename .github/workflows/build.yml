@@ -1,0 +1,25 @@
+name: Test und APK
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+      # Without the secrets a throwaway key is used. Such an APK cannot update an installed one.
+      - name: APK bauen
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.jks"
+            export KEYSTORE="$RUNNER_TEMP/key.jks"
+          fi
+          tools/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: docktor-40a9, path: build/docktor-40a9.apk }

@@ -1,0 +1,1 @@
+{ "name": "Docktor 40A9", "short_name": "Docktor", "lang": "de", "start_url": "./", "display": "standalone", "background_color": "#c9d3d0", "theme_color": "#c9d3d0", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
