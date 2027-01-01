@@ -9,3 +9,4 @@ node_modules/
 *.bin
 *.zip
 OpenRouter*
+__pycache__/
