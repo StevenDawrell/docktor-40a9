@@ -15,7 +15,7 @@ const ABOUT = {
   ccg4: 'Handelt Strom und USB-C-Modus aus (CCG4). Ziel ist 1.3.40.',
   dphub: 'Verteilt das Bild auf die Monitore (Synaptics VMM2322). Lenovo aktualisiert ihn über den DisplayPort-Hilfskanal. Diese App probiert einen zweiten Weg über I2C, der am 40A9 noch nicht bestätigt ist: sie sucht, liest und sichert nur, sie schreibt nichts. Ein Monitor sollte angeschlossen und an sein.',
 };
-const WORD = { ok: 'aktuell', old: 'veraltet', newer: 'neuer als das Paket', unknown: 'nicht bewertet', error: 'Fehler', busy: 'wird geprüft', written: 'Neustart nötig', offsite: 'nicht gefunden', later: 'wird später geprüft', idle: '' };
+const WORD = { ok: 'aktuell', old: 'veraltet', newer: 'neuer als das Paket', unknown: 'nicht bewertet', error: 'Fehler', busy: 'wird geprüft', written: 'Neustart nötig', offsite: 'nicht geprüft', later: 'wird später geprüft', idle: '' };
 let files = {}, flow, demo = false, lines = [], busy = false;
 
 function log(s) { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + s); $('log').textContent = lines.join('\n'); }
@@ -24,7 +24,7 @@ function show(title, text = '', actions = []) {
   $('actions').replaceChildren(...actions.map(([label, fn, main]) => { const b = document.createElement('button'); b.textContent = label; if (main) b.className = 'main'; b.onclick = fn; return b; }));
 }
 const chip = (id) => document.querySelector(`[data-id=${id}]`);
-function paint(id, r) { const c = chip(id); c.dataset.state = r.state; c.querySelector('i').textContent = r.version && r.state !== 'busy' ? WORD[r.state] : WORD[r.state]; c.why = r.why; stage?.setState(id, r.state); }
+function paint(id, r) { const c = chip(id); c.dataset.state = r.state; c.querySelector('i').textContent = r.state === 'offsite' && r.why ? 'keine Antwort' : WORD[r.state]; c.why = r.why; stage?.setState(id, r.state); }
 function blank() { for (const id of PARTS) { const c = chip(id); delete c.dataset.state; c.querySelector('i').textContent = ''; c.why = ''; stage?.setState(id, 'idle'); } current = null; for (const id of PARTS) chip(id).removeAttribute('aria-current'); $('detail').textContent = 'Tippe auf einen Chip im Dock, um mehr zu erfahren.'; }
 let current = null;
 for (const id of PARTS) chip(id).onclick = () => {

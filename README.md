@@ -4,7 +4,7 @@
 
 *[Deutsche Fassung: LIESMICH.md](LIESMICH.md)*
 
-![Docktor shows the dock's chips as a circuit board; three of them are out of date](docs/screenshot.png)
+![Docktor shows the dock's chips as a circuit board; three of them are out of date (simulated dock)](docs/screenshot.png)
 
 ---
 
@@ -12,9 +12,9 @@
 
 The Lenovo ThinkPad USB-C Dock Gen 1 (model **40A9**, codename *Duce*) ships its firmware only as a Windows installer that needs administrator rights and runs several `.exe` helpers. On a managed machine where group policy forbids elevation and `.exe` execution, that installer cannot run at all — and yet the dock's firmware still needs updating.
 
-This project shows that **every updatable chip in the 40A9 speaks over plain USB control, bulk and HID transfers**, and that those transfers can be driven from an unprivileged Android phone over USB-OTG — either through a small native app (a thin WebView shell around a USB bridge) or, where the browser allows it, through WebUSB + WebHID in Chrome. No part of Lenovo's Windows tool chain is required.
+This project maps how five of the six updatable chips in the 40A9 are reached over plain USB control, bulk and HID transfers, and implements those transfers so that they can be driven from an unprivileged Android phone over USB-OTG — either through a small native app (a thin WebView shell around a USB bridge) or, where the browser allows it, through WebUSB + WebHID in Chrome. No part of Lenovo's Windows tool chain is required.
 
-The repository documents the complete chip map, the wire protocol of each chip, the exact update order, the safety interlocks, and one concrete bug we found in the field script this work grew out of. Firmware reads and writes for the audio and bridge chips have been exercised against two real docks (via the predecessor Termux scripts); the USB-hub, USB-PD and display-hub write paths are, so far, **only verified against a simulator**. That boundary is stated on every claim and enforced in the app itself.
+The repository documents the complete chip map, the wire protocol of each chip, the exact update order, the safety interlocks, and two concrete bugs we found in the field script this work grew out of. Firmware reads and writes for the audio and bridge chips have been exercised against two real docks (via the predecessor Termux scripts); the USB-hub, USB-PD and display-hub write paths are, so far, **only verified against a simulator**. That boundary is stated on every claim and enforced in the app itself.
 
 **Keywords:** Lenovo 40A9, ThinkPad USB-C Dock, Duce, firmware update, USB-OTG, WebUSB, WebHID, Cypress CY7C65210, Infineon/Cypress CCG4, USB-PD, Cypress HX3, Conexant CX2198x, Synaptics VMM2322 Leaf, MST hub, fwupd, no-terminal firmware flashing, Android.
 
@@ -22,11 +22,11 @@ The repository documents the complete chip map, the wire protocol of each chip, 
 
 ## 1. Background — why this exists
 
-Lenovo distributes `usbcdkfw3704_2.exe` (firmware package **3.7.04**, the last public release for this dock). It unpacks to a handful of per-chip updaters — `FWUpdate0099.exe` (audio), `cyusb_*`/`ccg4_dock_fw_update.exe` (bridge and USB-PD), hub updaters, and a Synaptics display-hub updater — each of which wants Windows and elevation.
+Lenovo distributes `usbcdkfw3704_2.exe` (firmware package **3.7.04**, the last public release for this dock). It unpacks to a handful of per-chip updaters — `FWUpdate0099.exe` (audio), `ccg4_dock_fw_update.exe` (bridge, USB hubs and USB-PD) and `VmmUpdater.exe` (display hub) — each of which wants Windows and elevation.
 
 In a locked-down fleet that path is closed. The only hardware the operator reliably controls is the phone in their pocket. The question this project answers is: **can the dock be updated from that phone, with the tools a standard user is actually allowed to run?**
 
-The answer is yes for most of the dock, with important caveats, and this document is written so a competent engineer could reconstruct the result without access to the original chat logs or scripts.
+For audio and bridge, scripts on a phone have already done it on real docks. For the rest the code exists and passes against a simulator. **The app itself has not yet run on a real dock.** This document is written so a competent engineer could reconstruct the result without access to the original chat logs or scripts.
 
 ---
 
@@ -48,13 +48,13 @@ The answer is yes for most of the dock, with important caveats, and this documen
 | Billboard / I2C bridge | Cypress **CY7C65210** | `0.1.0.23` | `17ef:3060` HID -> maintenance `04b4:5218` -> boot loader `04b4:00fa` |
 | USB hubs (x2) | Cypress **HX3** | `1.14.7.183` | I2C behind the bridge, EEPROM at `0x51` on ports 0 and 1 |
 | USB Power Delivery | Cypress/Infineon **CCG4** | `1.3.40` | I2C (HPI) behind the bridge, `0x08` on port 0 |
-| Display (MST) hub | Synaptics **VMM2322** "Leaf" | `3.13.005` | DisplayPort AUX (Lenovo's path); **also reachable over I2C at `0x39`** — unconfirmed on the 40A9 |
+| Display (MST) hub | Synaptics **VMM2322** "Leaf" | `3.13.005` | DisplayPort AUX (Lenovo's path); possibly also I2C at `0x39`, unconfirmed on the 40A9 |
 
 ---
 
 ## 3. Methods
 
-The protocols were recovered three ways, and each claim below is tagged by where it comes from: **[measured]** on a real dock, **[vendor]** from Lenovo's own batch files and binaries, **[fwupd]** from the open-source `fwupd` project and the Linux kernel, or **[inferred]** by reasoning across the others and still needing hardware confirmation.
+The protocols were recovered in four ways, and each claim below is tagged by where it comes from: **[measured]** on a real dock, **[vendor]** from Lenovo's own batch files and binaries, **[fwupd]** from the open-source `fwupd` project and the Linux kernel, or **[inferred]** by reasoning across the others and still needing hardware confirmation.
 
 ### 3.1 Mode switching — getting into maintenance mode
 
@@ -78,9 +78,9 @@ Vendor requests `0xE2` connect / disconnect, `0xB2` read, `0xB3` write 128-byte 
 
 I2C via the bridge uses vendor-out `0xC6` (write) / `0xC7` (read), `wValue = (addr | port<<7)<<8 | flags`, `wIndex = length`, payload over bulk, status over interrupt. The CCG4 HPI register model (mode `0x0000`, versions `0x0010`, enter-flash `0x000A` with signature `'P'`, row buffer `0x0200`, write-row `0x000C` with `'F'`, validate `0x000B`, response `0x007E` where **success is `0x02`, not `0x00`**) matches the Linux `ucsi_ccg` driver and fwupd's `fu-ccgx-hpi-device`. The chip is dual-image (FW1/FW2); **only the slot that is not currently running is written**, so a failed flash always leaves a bootable image. This path is reconstructed and **simulated only** — it has not yet run on a real dock.
 
-### 3.5 USB hubs — HX3 EEPROM **[fwupd]/[inferred]**
+### 3.5 USB hubs — HX3 EEPROM **[vendor]/[measured]**
 
-64-byte pages at I2C `0x51` on ports 0 (tier 1) and 1 (tier 2); version is a little-endian u32 at `0x2C`, header `0x43591EB0`. The header page is written **last** so a partial write is caught. Simulated only.
+64-byte pages at I2C `0x51` on ports 0 (tier 1) and 1 (tier 2); version is a little-endian u32 at `0x2C`, header `0x43591EB0`. The header page is written **last** so a partial write is caught. Reading was done on real docks with the predecessor scripts; writing is simulated only.
 
 ### 3.6 Display hub — Synaptics VMM2322 "Leaf" **[fwupd]/[inferred]**
 
@@ -102,16 +102,16 @@ Full register-level detail is in **[docs/PROTOKOLL.md](docs/PROTOKOLL.md)**.
 | USB-PD CCG4 | real docks | simulated only | **[inferred]**, not yet on hardware |
 | Display hub VMM2322 | search only | not attempted | **[inferred]**, I2C route unconfirmed on 40A9 |
 
-The **app itself mirrors this table**: write paths that have only been simulated are pre-deselected and labelled, and the display hub is read/back-up only. None of these boundaries is hidden behind marketing language.
+The **app itself mirrors this table**: write paths that have only been simulated are deselected by default and labelled, and the display hub is read/back-up only. None of these boundaries is hidden behind marketing language.
 
-### 4.2 A bug in the field script
+### 4.2 Two bugs in the field script
 
 The Termux script this project grew out of (`updater.py`) reports two *successes* as *failures*:
 
 1. **Audio:** it prints "Audio fail" even when register `0x22` already reads the target `04-0E-99` — i.e. when the write in fact succeeded.
 2. **CCG4:** it treats the HPI response code `0x02` as an error, when `0x02` is the chip's **success** code (not `0x00`).
 
-A live run Steven performed on a second dock shows exactly this: an "Audio fail" that the next run proves was fine, followed by a `usb1` teardown `AssertionError` on exit (a Python cleanup artefact, not a flash failure) and `CCG4 current: True`. **Docktor uses the correct success codes**, and so does not repeat either misreport.
+A live run on a second dock shows the first one: an "Audio fail" that the next run proves was fine, followed by a `usb1` teardown `AssertionError` on exit (a Python cleanup artefact, not a flash failure) and `CCG4 current: True`. **Docktor uses the correct success codes**, and so does not repeat either misreport.
 
 ---
 
@@ -122,12 +122,12 @@ The individual building blocks are **not** specific to the 40A9; what is specifi
 | Building block | Reusable where | Note |
 |---|---|---|
 | CCG4 / CCGx HPI flash | Many Cypress/Infineon USB-PD docks, not just Lenovo | The same model `fwupd`'s `ccgx` plugin and the kernel's `ucsi_ccg` drive on dozens of devices. |
-| HX3 EEPROM layout | Any HX3-based hub | Header, version offset and page size are a Cypress family convention. |
+| HX3 EEPROM layout | Probably other HX3-based hubs | Seen only in the two 40A9 images; not checked on other devices. |
 | Synaptics MST mailbox | Dell WD19/WD22, many Lenovo and other MST docks | fwupd's `dell-dock`/`synaptics-mst` plugins already cover these over USB/I2C. |
 | CX audio HID patching | Other CX2198x/CX audio modules | fwupd's `synaptics-cxaudio` covers the family. |
-| Cypress bridge mode-switch (`0xEE`, `0xA6BC`) | Other CY7C652xx bridges | The magic and boot-loader protocol are a Cypress convention. |
+| Cypress bridge mode-switch (`0xEE`, `0xA6BC`) | Other CY7C65210 devices | The `0xA6BC` magic is documented for this chip by third parties. Whether report `0xEE` exists outside this dock is unchecked. |
 
-So if you own a **different Lenovo dock** (e.g. the Gen 2 `40AN`/`A38F`, which `fwupd` already supports under `lenovo-dock`/`ccgx-dmc`), most of the *method* here applies, but the *identities, versions and exact byte layouts* differ and must be re-measured. The phone-side transport (the Android USB bridge and the WebUSB/WebHID layer) is **fully generic** and reusable for any of them.
+So if you own a **different Lenovo dock** (e.g. the ThinkPad USB-C Dock Gen 2, USB id `17ef:a38f`, or the Hybrid USB-C Dock, which `fwupd` already supports through its `ccgx` plugin), most of the *method* here applies, but the *identities, versions and exact byte layouts* differ and must be re-measured. The phone-side transport (the Android USB bridge and the WebUSB/WebHID layer) contains nothing dock-specific apart from the list of USB ids and should be reusable. It has not been tried with another dock.
 
 ---
 
@@ -139,7 +139,7 @@ Honest accounting, because "new" is easy to overclaim:
 - **Plausibly new, still unconfirmed:** doing **all of them together on the 40A9 Gen 1, over USB-OTG from an unrooted Android phone, with no terminal and no elevation.** We could not find `fwupd`, a phone app, or published research that covers this specific dock over this specific transport. `fwupd`'s Android (binder) support exists as of late 2026 but currently needs root/adb and is a test harness, not a shipping phone solution.
 - **Concretely useful finding:** the two success-as-failure bugs in the field script (section 4.2), and the consolidated, byte-level chip map and update order for the 40A9 in one place.
 
-The honest one-line version: *the physics were known; nobody had assembled them into a no-terminal, phone-only updater for this dock, and the hub route and the hub/PD write paths are still waiting on real hardware.*
+The honest one-line version: *the building blocks were known; we found nobody who had assembled them into a no-terminal, phone-only updater for this dock, and the hub route and the hub/PD write paths are still waiting on real hardware.*
 
 ---
 
@@ -148,7 +148,7 @@ The honest one-line version: *the physics were known; nobody had assembled them 
 You need: the phone, a USB-C cable, a 40A9 dock you are allowed to modify, and Lenovo's package 3.7.04 (`usbcdkfw3704_2.exe`, not redistributed here — see section 9).
 
 ### With the Android app
-1. Download `docktor-40a9.apk` from the newest **Actions** run and install it (Android will ask to allow unknown apps).
+1. Download `docktor-40a9.apk` from the newest **Actions** run (GitHub login required) and install it (Android will ask to allow unknown apps).
 2. Unpack Lenovo's `usbcdkfw3704_2.exe`, copy the seven firmware files onto the phone and select them in the app (individually or as a ZIP). `FWUpdate0099.exe` is only *read* as a file, never executed.
 3. Dock to power, then to the phone. **Check the dock** — this step writes nothing.
 4. Select out-of-date chips, update, unplug the dock when prompted.

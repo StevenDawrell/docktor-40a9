@@ -7,8 +7,8 @@ const COLOR = { ok: 0x4cd07d, newer: 0x4cd07d, old: 0xffc24b, written: 0xffc24b,
 
 // Chip layout on the board: [id, x, depth-z, width, depth-size]
 const CHIPS = [
-  ['ccg4', -5.0, -1.6, 2.8, 2.0], ['hx3t1', -1.5, -1.6, 2.2, 2.0], ['hx3t2', 1.5, -1.6, 2.2, 2.0],
-  ['bridge', -5.0, 1.7, 2.2, 1.9], ['audio', -1.7, 1.7, 2.2, 1.9], ['dphub', 1.5, 1.7, 2.8, 1.9],
+  ['ccg4', -7.35, -1.8, 4.5, 2.9], ['hx3t1', -2.25, -1.8, 4.5, 2.9], ['hx3t2', 2.85, -1.8, 4.5, 2.9],
+  ['bridge', -7.35, 1.75, 4.5, 2.9], ['audio', -2.25, 1.75, 4.5, 2.9], ['dphub', 2.85, 1.75, 4.5, 2.9],
 ];
 
 export class Stage {
@@ -19,7 +19,7 @@ export class Stage {
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-    this.camera.position.set(0.2, 15.5, 17.5); this.camera.lookAt(0, -0.8, 0.2);
+    
     this.build();
     this.lidOpen = reducedMotion ? 1 : 0;
     this.t0 = performance.now();
@@ -73,7 +73,7 @@ export class Stage {
   labelPositions(rect) {
     const out = {}; const v = new THREE.Vector3();
     for (const id in this.chips) {
-      const c = this.chips[id]; c.g.getWorldPosition(v); v.y += 1.7; v.project(this.camera);
+      const c = this.chips[id]; c.g.getWorldPosition(v); v.y += 0.45; v.project(this.camera);
       out[id] = { x: (v.x * 0.5 + 0.5) * rect.width, y: (-v.y * 0.5 + 0.5) * rect.height };
     }
     return out;
@@ -82,7 +82,10 @@ export class Stage {
   resize() {
     const c = this.renderer.domElement, w = c.clientWidth, h = c.clientHeight;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    // Far enough away that the whole dock fits the width.
+    const d = 2.2 + 9.2 / (Math.tan(Math.PI / 12) * (w / h));
+    this.camera.position.set(0, 0.82 * d, 0.57 * d); this.camera.lookAt(0, 0, -0.9);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld();
   }
 
   start(onFrame) { this.resize(); const loop = () => { this.frame(); onFrame?.(); this.raf = requestAnimationFrame(loop); }; loop(); }

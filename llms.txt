@@ -2,8 +2,8 @@
 
 > Updating the firmware of a Lenovo ThinkPad USB-C Dock Gen 1 (model 40A9,
 > codename "Duce") from an ordinary Android phone over USB-OTG - no Windows,
-> no .exe, no terminal. A native app or WebUSB + WebHID in Chrome drive every
-> chip directly.
+> no .exe, no terminal. A native app or WebUSB + WebHID in Chrome drive the
+> chips directly. The app itself has not yet run on a real dock.
 
 The 40A9's updatable chips and how they are reached:
 - Audio: Conexant CX2198x, over HID (measured on real docks).

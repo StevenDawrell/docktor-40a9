@@ -13,15 +13,12 @@ header p { margin: 0 0 1rem; color: var(--soft); }
 #board { position: relative; width: 100%; aspect-ratio: 5 / 4; max-height: 62vh; margin: .2rem 0 .3rem; }
 #stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #chips { position: absolute; inset: 0; pointer-events: none; }
-.chip { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; text-align: center; font: inherit; color: var(--silk); background: rgba(8,12,11,.8); border: .1rem solid rgba(217,154,91,.45); border-radius: .45rem; padding: .18rem .45rem; cursor: pointer; transition: border-color .2s, background .2s; line-height: 1.05; white-space: nowrap; }
-.chip b { display: block; font-size: .82rem; font-weight: 600; }
-.chip i { font-style: normal; font-size: .66rem; display: block; color: #aeb9b3; }
+.chip { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; text-align: center; font: inherit; color: #07110d; background: none; border: .12rem solid transparent; border-radius: .4rem; min-width: 5.2rem; min-height: 2.9rem; padding: .1rem; cursor: pointer; line-height: 1.1; white-space: nowrap; }
+.chip b { display: block; font-size: min(.76rem, 2.9vw); font-weight: 700; }
+.chip i { font-style: normal; font-size: min(.64rem, 2.5vw); display: block; }
 .chip i:empty { display: none; }
-.chip[data-state=ok], .chip[data-state=newer] { border-color: #4cd07d; }
-.chip[data-state=old], .chip[data-state=written] { border-color: #ffc24b; }
-.chip[data-state=error] { border-color: #ff6a5a; }
-.chip[aria-current=true] { background: rgba(217,154,91,.28); border-color: var(--copper); }
-/* Fallback when the 3D canvas is off: a plain grid. */
+.chip[data-state=idle], .chip:not([data-state]) { color: #eef4f1; }
+.chip[aria-current=true] { border-color: #07110d; }
 #board.flat { aspect-ratio: auto; background: var(--mask); border-radius: .8rem; padding: 1rem; }
 #board.flat #stage { display: none; }
 #board.flat #chips { position: static; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .7rem; }
