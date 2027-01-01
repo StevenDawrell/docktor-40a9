@@ -81,14 +81,16 @@ function summary() {
   const plan = flow.plan(), r = flow.results, failed = PARTS.filter((id) => r[id]?.state === 'error');
   const back = ['Dock in den Normalbetrieb bringen', () => guarded(async () => { await flow.finish(); home('Fertig. Das Dock arbeitet wieder normal.'); })];
   const hub = ['Display-Hub suchen', () => guarded(async () => { await flow.searchDisplayHub(); summary(); })];
+  const hubText = r.dphub?.now ? `Display-Hub: Version ${r.dphub.version || 'unbekannt'}. ${r.dphub.state === 'old' ? 'Er ist veraltet, das Update ist aber noch gesperrt. ' : ''}Bitte das Protokoll speichern und weitergeben.\n\n`
+    : 'Der Display-Hub war nicht dabei. Die Suche über I2C kann es versuchen, wenn ein Monitor angeschlossen und an ist.\n\n';
   if (!plan.length) {
     const open = PARTS.filter((id) => ['error', 'unknown', 'later'].includes(r[id]?.state));
     if (open.length) show('Nicht alles ließ sich prüfen', open.map((id) => `${NAME[id]}: ${r[id].why || WORD[r[id].state]}`).join('\n'), [[...back, true], hub, ['Noch einmal prüfen', check]]);
-    else show('Alles aktuell', 'Das Dock steckt noch im Wartungsmodus und muss einmal vom Strom. Der Display-Hub war nicht dabei. Die Suche über I2C kann es versuchen, wenn ein Monitor angeschlossen und an ist.', [[...back, true], hub]);
+    else show(r.dphub?.now ? 'Display-Hub gefunden' : 'Alles aktuell', hubText + 'Das Dock steckt noch im Wartungsmodus und muss einmal vom Strom.', [[...back, true], hub]);
     return;
   }
   const picked = new Set(plan.filter((p) => !p.untested).map((p) => p.id));
-  show(plan.length === 1 ? 'Ein Chip ist veraltet' : plan.length + ' Chips sind veraltet', failed.length ? 'Nicht geprüft: ' + failed.map((id) => NAME[id]).join(', ') : '');
+  show(plan.length === 1 ? 'Ein Chip ist veraltet' : plan.length + ' Chips sind veraltet', (r.dphub?.now ? hubText : '') + (failed.length ? 'Nicht geprüft: ' + failed.map((id) => NAME[id]).join(', ') : ''));
   const go = document.createElement('button'); go.className = 'main'; go.textContent = 'Ausgewählte aktualisieren'; go.disabled = !picked.size;
   go.onclick = () => guarded(async () => { await flow.update([...picked]); summary(); });
   const normal = document.createElement('button'); normal.textContent = 'Nichts ändern'; normal.onclick = back[1];
@@ -100,7 +102,8 @@ function summary() {
     if (p.untested) { const w = document.createElement('small'); w.textContent = 'Dieses Schreiben lief bisher nur gegen ein simuliertes Dock. Es kann das Dock unbrauchbar machen.'; s.append(w); }
     l.append(i, s); return l;
   }));
-  $('actions').replaceChildren(go, normal);
+  const seek = document.createElement('button'); seek.textContent = hub[0]; seek.onclick = hub[1];
+  $('actions').replaceChildren(go, seek, normal);
 }
 
 const pick = () => $('pick').click();

@@ -75,8 +75,9 @@ export class Flow {
     return this.results;
   }
 
+  // The display hub is left out: its write path is not wired up, so it must not be offered.
   plan() {
-    return PARTS.filter((id) => this.results[id]?.state === 'old').map((id) => ({ id, untested: UNTESTED.has(id) }));
+    return PARTS.filter((id) => id !== 'dphub' && this.results[id]?.state === 'old').map((id) => ({ id, untested: UNTESTED.has(id) }));
   }
 
   // ids: the parts the person chose. Stops at the first error.

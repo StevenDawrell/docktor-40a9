@@ -77,6 +77,11 @@ test('unselected parts stay untouched', async () => {
   await r.flow.check(); const s = states(await r.flow.update(['audio']));
   assert.equal(s.audio, 'ok'); assert.equal(s.hx3t1, 'old'); assert.ok(!r.t.writes.includes('hx3'));
 });
+test('an outdated display hub is shown but never offered for update', async () => {
+  const { flow } = rig({});
+  await flow.check(); flow.set('dphub', { state: 'old', version: '3.12.005' });
+  assert.deepEqual(flow.plan(), []);
+});
 test('unknown files are rejected', async () => {
   const r = await identify([{ name: 'CCG4_FW1.cyacd', data: new Uint8Array(10) }, { name: 'foto.jpg', data: new Uint8Array(3) }]);
   assert.deepEqual(r, { found: {}, rejected: ['CCG4_FW1.cyacd'] });
