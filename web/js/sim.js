@@ -110,7 +110,7 @@ export class SimTransport {
     if (id === BRIDGE) {
       const ptr = [0, 0]; let job = null, hpiReg;
       // As measured: after an unanswered read a port is dead until clear + 0xC9 for both directions.
-      const notes = s.notes, dead = s.dead, there = () => job.addr === 0x51 || job.port === 0 && (job.addr === 8 || job.addr === 0x59 || (job.addr === 0x4a && s.hubAddr || job.addr === 0x39 && s.hub) && s.gpio);
+      const notes = s.notes, dead = s.dead, there = () => job.addr === 0x51 || job.port === 0 && (job.addr === 8 || job.addr === 0x59 || (job.addr === 0x4a && s.hubAddr || job.addr === 0x39 && s.hub && !s.hub.mute?.()) && s.gpio);
       d.clear = async (n) => { await alive('i2c'); if (dead[n]) dead[n] |= 4; };
       const H = s.hpi, answer = (c) => { H.resp = c; H.intr = 1; };
       const hpiRead = (reg, n) => {

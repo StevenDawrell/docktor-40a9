@@ -3,16 +3,18 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { Flow } from '../web/js/flow.js';
 import { SimTransport, demoFirmware } from '../web/js/sim.js';
-import { identify, prepare, MANIFEST, same } from '../web/js/firmware.js';
+import { identify, prepare, MANIFEST, same, sha256 } from '../web/js/firmware.js';
 import { DOCK, LOADER } from '../web/js/usb.js';
 import { fullImage } from '../web/js/dphub.js';
 import { Chip, image } from './hub-chip.js';
 
 const fw = demoFirmware();
+const leaf = image([3, 13, 5]), hubFw = { ...fw, dphub: leaf, dphubSha: await sha256(leaf) };
 function rig(opts, f = fw) {
   const t = new SimTransport(f, opts), log = [], backups = {}; let cycles = 0;
-  const ui = { status() {}, progress() {}, step() {}, writing() {}, log: (x) => log.push(x), backup: async (n, d) => { backups[n] = d; }, powerCycle: async () => { cycles++; t.powerCycle(); } };
-  return { t, flow: new Flow(t, f, ui, async () => {}), log, backups, cycles: () => cycles };
+  let kept;
+  const ui = { journal: { load: async () => kept, save: async (j) => { kept = j; } }, status() {}, progress() {}, step() {}, writing() {}, log: (x) => log.push(x), backup: async (n, d) => { backups[n] = d; }, powerCycle: async () => { cycles++; t.powerCycle(); } };
+  return { t, flow: new Flow(t, f, ui, async () => {}), log, backups, ui, journal: () => kept, cycles: () => cycles };
 }
 const states = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.state]));
 const GOOD = { dphub: 'idle', audio: 'ok', bridge: 'ok', ccg4: 'ok', hx3t1: 'ok', hx3t2: 'ok' };
@@ -95,7 +97,7 @@ const dir = process.env.FIRMWARE_DIR;
 test('original Lenovo files: recognise, parse, full update', { skip: !(dir && existsSync(dir)) && 'FIRMWARE_DIR not set' }, async () => {
   const names = Object.values(MANIFEST).map((m) => m.source || m.name);
   const { found, rejected } = await identify(names.map((name) => ({ name, data: new Uint8Array(readFileSync(dir + '/' + name)) })));
-  assert.equal(Object.keys(found).length, 7); assert.deepEqual(rejected, []);
+  assert.equal(Object.keys(found).length, 8); assert.deepEqual(rejected, []);
   const real = prepare(found);
   assert.equal(real.audio.length, 96); assert.equal(real.audio.at(-1).data.at(-1), 0x50);
   const { flow } = rig({ audio: 'old', bridge: 'old', hx3: 'old', ccg4: 'old' }, real);
@@ -130,6 +132,52 @@ test('a hub that fails half way is reported, not thrown', async () => {
   const hub = new Chip(fullImage(image([3, 12, 5]))); hub.run = () => { throw new Error('NAK'); };
   const { flow } = rig({ hub });
   assert.equal((await flow.searchDisplayHub()).state, 'error'); assert.match(flow.results.dphub.why, /antwortet/);
+});
+const oldHub = () => new Chip(fullImage(image([3, 12, 5])));
+const search = async (hub, f = hubFw) => { const r = rig({ hub }, f); await r.flow.check(); await r.flow.searchDisplayHub(); return r; };
+test('display hub: all checks pass, the button writes, the final look confirms', async () => {
+  const hub = oldHub(), r = await search(hub);
+  assert.equal(r.flow.results.dphub.unlock, 'update'); assert.equal(hub.erases, 0); assert.deepEqual(r.flow.plan(), []);
+  let lines = 1; hub.onWrite = () => { lines &= r.t.gpio; };
+  const end = await r.flow.writeDisplayHub();
+  assert.equal(end.state, 'ok'); assert.equal(end.unlock, undefined); assert.ok(same(hub.flash, fullImage(leaf))); assert.equal(r.cycles(), 1); assert.equal(lines, 1);
+  assert.equal(r.t.gpio, 0); assert.equal(r.journal().open, false); assert.ok(r.log.some((x) => /Endkontrolle.*: bestanden/.test(x)));
+  await assert.rejects(r.flow.writeDisplayHub(), /nicht freigegeben/);
+});
+test('display hub: no unlock without the exact file, the backup, the right board or a fresh search', async () => {
+  const locked = async (r) => { assert.equal(r.flow.results.dphub.unlock, undefined); await assert.rejects(r.flow.writeDisplayHub(), /nicht freigegeben/); };
+  const a = await search(oldHub(), { ...hubFw, dphub: undefined }); await locked(a);
+  a.flow.fw.dphub = leaf; await a.flow.judgeDisplayHub(); assert.equal(a.flow.results.dphub.unlock, 'update'); // file added later
+  await a.flow.check(); await locked(a);
+  await locked(await search(oldHub(), { ...hubFw, dphub: image([3, 13, 6]) }));
+  await locked(await search(Object.assign(oldHub(), { board: 0x254 })));
+  await locked(await search(new Chip(fullImage(leaf))));
+  const b = rig({ hub: oldHub() }, hubFw); b.ui.backup = async () => { throw new Error('voll'); }; await b.flow.check(); await b.flow.searchDisplayHub(); await locked(b);
+});
+test('display hub: another hub than the one searched is not written', async () => {
+  const hub = oldHub(), r = await search(hub); hub.flash[0x3000] ^= 1;
+  await assert.rejects(r.flow.writeDisplayHub(), /nichts geschrieben/); assert.equal(hub.erases, 0); assert.equal(r.t.gpio, 0);
+});
+test('display hub: short silence while writing is survived', async () => {
+  const hub = oldHub(), r = await search(hub); let n = 0, quiet = 0;
+  hub.onWrite = () => { if (++n === 300) quiet = 3; }; hub.mute = () => quiet > 0 && quiet-- > 0;
+  assert.equal((await r.flow.writeDisplayHub()).state, 'ok'); assert.equal(hub.erases, 1);
+});
+test('display hub: cable pulled while writing, then continued from the stored backup', async () => {
+  for (const at of [3, 1000]) { // before and after the version number is in place
+    const hub = oldHub(), r = await search(hub), devices = r.t.devices; let n = 0;
+    hub.onWrite = () => { if (++n === at) r.t.devices = new Set(); };
+    await assert.rejects(r.flow.writeDisplayHub(), /abgerissen/);
+    assert.equal(r.journal().open, true); r.t.devices = devices; hub.onWrite = null; hub.board = at === 3 ? 0xffff : 0x0213;
+    await r.flow.check(); assert.equal(r.flow.stuck, true);
+    await r.flow.searchDisplayHub(); assert.equal(r.flow.results.dphub.unlock, 'repair');
+    hub.onWrite = () => { hub.board = 0x0213; };
+    assert.equal((await r.flow.writeDisplayHub()).state, 'ok'); assert.equal(r.journal().open, false); assert.ok(same(hub.flash, fullImage(leaf)));
+  }
+});
+test('display hub: update and restore both fail, the chance to continue stays', async () => {
+  const hub = oldHub(), r = await search(hub); hub.onWrite = () => { hub.bad = hub.erases ? 1 : 0; };
+  await assert.rejects(r.flow.writeDisplayHub(), /NICHT vom Strom/); assert.equal(r.journal().open, true); assert.equal(r.cycles(), 0);
 });
 test('a dock swapped between check and update is not written', async () => {
   const { flow, t } = rig({ audio: 'old', bridge: 'old' });

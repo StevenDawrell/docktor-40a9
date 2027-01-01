@@ -27,8 +27,9 @@ export class Chip {
     else if (cmd === 0x31) this.set(D, off === 0x170e ? [this.board >> 8, this.board & 255, 0, 0] : [0, 0x33, 0x20, 0]);
     else if (cmd === 0x30) this.set(D, Array.from(this.flash.slice(off, off + len)));
     else if (cmd === 0x11) { let s = 0; for (const x of this.flash.slice(off, off + len)) s += x; this.set(D, [s & 255, s >> 8 & 255, s >> 16 & 255, s >>> 24]); }
+    else if (cmd === 0x14 && this.noErase) rc = 3;
     else if (cmd === 0x14) { assert.deepEqual(Array.from(this.get(D, 2)), [255, 255]); this.flash.fill(255); this.erases++; }
-    else if (cmd === 0x20) { const d = this.get(D, len); d.forEach((x, i) => { this.flash[off + i] &= x; }); if (this.bad > 0) { this.bad--; this.flash[off] ^= 1; } }
+    else if (cmd === 0x20) { this.onWrite?.(off); const d = this.get(D, len); d.forEach((x, i) => { this.flash[off + i] &= x; }); if (this.bad > 0) { this.bad--; this.flash[off] ^= 1; } }
     else rc = 2;
     this.set(0x200112, [cmd, rc]);
   }

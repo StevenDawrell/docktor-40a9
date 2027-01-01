@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import * as H from '../web/js/dphub.js';
-import { same } from '../web/js/firmware.js';
+import { same, sha256 } from '../web/js/firmware.js';
 
 const now = async () => {};
 import { Chip, image } from './hub-chip.js';
 const old = H.fullImage(image([3, 12, 5])), file = image([3, 13, 5]);
 const hubOf = async (chip) => (await H.find(chip, now)).hub;
-const saved = {}, backup = async (n, d) => { saved[n] = d; };
+const goal = await sha256(file), seen = (chip) => hubOf(chip).then((h) => H.inspect(h, undefined, undefined, goal));
 
 test('finds the hub on either port, and only there', async () => {
   for (const port of [0, 1]) assert.equal((await H.find(new Chip(old, { port }), now)).hub.port, port);
@@ -18,22 +18,35 @@ test('finds the hub on either port, and only there', async () => {
 test('inspect reads the version and writes no flash', async () => {
   const c = new Chip(old), r = await H.inspect(await hubOf(c));
   assert.equal(r.state, 'old'); assert.equal(r.version, '3.12.005'); assert.ok(same(r.now, old) && same(c.flash, old)); assert.equal(c.erases, 0);
-  assert.equal((await H.inspect(await hubOf(new Chip(H.fullImage(file))))).state, 'ok');
   assert.equal((await H.inspect(await hubOf(new Chip(old, { board: 0x254 })))).state, 'unknown');
 });
-test('update, with backup and read-back', async () => {
-  const c = new Chip(old), hub = await hubOf(c);
-  await H.write(hub, file, old, () => {}, backup);
-  assert.ok(same(c.flash, H.fullImage(file)) && same(saved['display-hub-vorher.bin'], old)); assert.equal(c.erases, 1); assert.equal(c.on, false);
+const go = async (c, o = {}) => { let kept; await H.write(await hubOf(c), o.file || file, o.now || old, { secure: async (d) => { kept = d; }, goal, ...o }); return kept; };
+test('update, with backup, write test and read-back', async () => {
+  const c = new Chip(old), log = []; let erasesAtBackup;
+  await go(c, { log: (x) => log.push(x), secure: async (d) => { erasesAtBackup = c.erases; assert.ok(same(d, old)); } });
+  assert.ok(same(c.flash, H.fullImage(file))); assert.equal(erasesAtBackup, 0); assert.equal(c.erases, 1); assert.equal(c.on, false);
+  assert.ok(log.some((x) => /Schreibtest: bestanden/.test(x)));
 });
 test('one bad write is repaired, lasting trouble puts the old firmware back', async () => {
-  const a = new Chip(old, { bad: 1 }); await H.write(await hubOf(a), file, old, () => {}, backup); assert.ok(same(a.flash, H.fullImage(file))); assert.equal(a.erases, 2);
-  const b = new Chip(old, { bad: 3 * 2044 }); await assert.rejects(H.write(await hubOf(b), file, old, () => {}, backup), /wieder im Chip/); assert.ok(same(b.flash, old));
+  const a = new Chip(old); let n = 0; a.onWrite = () => { if (++n === 5) a.bad = 1; }; await go(a); assert.ok(same(a.flash, H.fullImage(file))); assert.equal(a.erases, 2);
+  const b = new Chip(old); b.onWrite = (o) => { b.bad = b.erases > 0 && b.erases < 4 ? 1 : 0; }; await assert.rejects(go(b), (e) => e.intact && /wieder im Chip/.test(e.message)); assert.ok(same(b.flash, old));
+  const c = new Chip(old); c.onWrite = () => { c.bad = c.erases ? 1 : 0; }; await assert.rejects(go(c), (e) => !e.intact && /NICHT vom Strom/.test(e.message)); assert.equal(c.erases, 6);
 });
-test('a foreign file or backup stops before the erase', async () => {
-  const c = new Chip(old), hub = await hubOf(c);
-  await assert.rejects(H.write(hub, new Uint8Array(100), old, () => {}, backup)); await assert.rejects(H.write(hub, file, new Uint8Array(65536), () => {}, backup));
-  assert.equal(c.erases, 0);
+test('nothing is erased when the file, the backup, its storage or the write test is bad', async () => {
+  for (const o of [{ file: new Uint8Array(100) }, { file: image([3, 13, 6]) }, { now: new Uint8Array(65536) }, { secure: async () => { throw new Error('voll'); } }]) { const c = new Chip(old); await assert.rejects(go(c, o)); assert.equal(c.erases, 0); assert.ok(same(c.flash, old)); }
+  const c = new Chip(old, { bad: 1 }); await assert.rejects(go(c), /Schreibtest/); assert.equal(c.erases, 0); assert.ok(H.sameFirmware(c.flash, old));
+});
+test('a refused erase leaves the firmware alone', async () => {
+  const c = new Chip(old, { noErase: true }); await assert.rejects(go(c), (e) => e.intact && /Löschen nicht/.test(e.message)); assert.ok(H.sameFirmware(c.flash, old));
+});
+test('a new version number with incomplete content is not called current', async () => {
+  const half = H.fullImage(file); half.fill(255, 0x8000);
+  assert.equal((await seen(new Chip(half))).state, 'unknown'); assert.equal((await seen(new Chip(H.fullImage(file)))).state, 'ok');
+  assert.ok(H.torn(half, old, H.fullImage(file))); assert.ok(!H.torn(H.fullImage(image([3, 11, 1])), old, H.fullImage(file)));
+});
+test('a hub that ignores the offset when summing fails the partial check', async () => {
+  const c = new Chip(old), run = c.run; c.run = function () { if ((this.get(0x200112, 1)[0] & 127) === 0x11) { this.set(0x200114, [0, 0, 0, 0]); } run.call(this); };
+  const r = await seen(c); assert.equal(r.state, 'unknown'); assert.deepEqual(r.checks.filter((x) => !x.ok).map((x) => x.name), ['Prüfsumme Teilbereich']);
 });
 test('diagnose raises the lines only when needed and always drops them', async () => {
   const rig = (needLines, chip) => {

@@ -1,7 +1,8 @@
 // Order of work: look first, write only what is older, then look again.
 import { AUDIO, DOCK, BRIDGE, LOADER, sleep } from './usb.js';
 import * as D from './dock.js';
-import { diagnose } from './dphub.js';
+import { diagnose, write as writeHub, torn, sameFirmware, validImage, fullImage, BOARD, GOAL } from './dphub.js';
+import { same, sha256 } from './firmware.js';
 
 // The display hub sits on DisplayPort AUX; a second, unconfirmed path reaches it over I2C.
 export const PARTS = ['audio', 'bridge', 'hx3t1', 'hx3t2', 'ccg4', 'dphub'];
@@ -11,7 +12,7 @@ export const UNTESTED = new Set(['hx3t1', 'hx3t2', 'ccg4']);
 export class Flow {
   results = {};
   // pause: the long waits of the hub search, shortened by the tests
-  constructor(transport, fw, ui, pause = sleep) { this.t = transport; this.fw = fw; this.ui = ui; this.pause = pause; }
+  constructor(transport, fw, ui, pause = sleep) { this.t = transport; this.fw = fw; this.ui = ui; this.pause = pause; this.goal = fw.dphubSha || GOAL; }
 
   set(id, r) { this.results[id] = r; this.ui.status(id, r); this.ui.log(`${id}: ${r.state}${r.version ? ' ' + r.version : ''}${r.why ? ' (' + r.why + ')' : ''}`); }
 
@@ -47,7 +48,8 @@ export class Flow {
   }
 
   async check() {
-    this.results = {};
+    this.results = {}; this.hub = null;
+    this.stuck = !!(await this.ui.journal.load())?.open; // a display-hub write broke off: keep the dock powered
     this.set('dphub', { state: 'idle' });
     if (await this.t.present(LOADER)) {
       for (const id of PARTS) if (id !== 'dphub') this.set(id, { state: 'unknown', why: 'Erst das Bridge-Update abschließen.' });
@@ -76,7 +78,7 @@ export class Flow {
     return this.results;
   }
 
-  // The display hub is left out: its write path is not wired up, so it must not be offered.
+  // The display hub is left out: it has its own checks and its own button, see writeDisplayHub().
   plan() {
     return PARTS.filter((id) => id !== 'dphub' && this.results[id]?.state === 'old').map((id) => ({ id, untested: UNTESTED.has(id) }));
   }
@@ -128,15 +130,22 @@ export class Flow {
     return this.check();
   }
   // Searches for the display hub over I2C. Reads and backs up only; writes no firmware.
+  // Afterwards results.dphub.unlock says whether a write is allowed: 'update', 'repair' or undefined.
   async searchDisplayHub() {
+    this.hub = null;
     await this.#toBridge();
     const log = (m) => this.ui.log(m);
     const progress = (f) => this.ui.progress('dphub', f);
     this.ui.step('Display-Hub suchen');
     let r;
-    try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause })); }
+    try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause, goal: this.goal })); }
     catch (e) { r = { state: 'error', why: 'Der Display-Hub antwortet, die Abfrage brach aber ab: ' + e.message }; }
-    if (r.now) { try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch (e) { log('Sicherung nicht gespeichert: ' + e.message); } }
+    if (r.now) {
+      let saved = true;
+      try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch (e) { saved = false; log('Sicherung nicht gespeichert: ' + e.message); }
+      this.hub = { r, saved };
+      return this.judgeDisplayHub();
+    }
     if (r.state === 'offsite') {
       // Nothing answered on 0x39. Fall back to a broad scan of both buses.
       const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log, this.pause));
@@ -144,6 +153,71 @@ export class Flow {
     }
     this.set('dphub', r);
     return r;
+  }
+
+  /** Decides offline whether the display hub may be written. Runs again when the firmware file is added later. */
+  async judgeDisplayHub() {
+    const { r, saved } = this.hub, file = this.fw.dphub, checks = r.checks.slice(), journal = await this.ui.journal.load();
+    const check = (name, ok, detail) => { checks.push({ name, ok, detail }); this.ui.log(`Prüfung ${name}: ${ok ? 'bestanden' : 'NICHT bestanden'}${detail ? ', ' + detail : ''}`); return ok; };
+    const passed = (...names) => names.every((n) => checks.find((c) => c.name === n)?.ok);
+    check('Firmwaredatei 3.13.005', !!file && await sha256(file) === this.goal, file ? '' : 'Datei fehlt');
+    check('Sicherung gespeichert', saved, '');
+    let unlock;
+    const talks = passed('Zweimal gleich gelesen', 'Prüfsumme gesamt', 'Prüfsumme Teilbereich', 'Firmwaredatei 3.13.005', 'Sicherung gespeichert');
+    // An update that broke off leaves no valid image, or one that only looks valid at the start.
+    const broken = journal?.open && r.sha !== this.goal && !sameFirmware(r.now, journal.backup) && (!validImage(r.now) || !!file && torn(r.now, journal.backup, fullImage(file)));
+    if (broken) { if (talks && [BOARD, 0, 0xffff].includes(r.board)) unlock = 'repair'; }
+    else if (r.state === 'old') {
+      check('Kein anderes Update offen', !journal?.open || sameFirmware(r.now, journal.backup), 'es darf kein abgebrochenes Update von einem anderen Dock geben');
+      if (checks.every((c) => c.ok)) unlock = 'update';
+    }
+    if (r.sha === this.goal && journal?.open && sameFirmware(r.now, fullImage(file || r.now))) await this.ui.journal.save({ ...journal, open: false });
+    this.ui.log('Freigabe zum Schreiben: ' + (unlock === 'update' ? 'ja, alle Prüfungen bestanden' : unlock === 'repair' ? 'ja, abgebrochenes Update fortsetzen' : 'nein, ' + (r.state === 'old' || broken ? checks.filter((c) => !c.ok).map((c) => c.name).join(', ') : r.state === 'ok' ? 'schon aktuell' : r.why || r.state)));
+    const res = { ...r, checks, unlock, broken: !!broken, ...(broken ? { state: 'old', version: 'Update unterbrochen' } : {}) };
+    this.set('dphub', res);
+    return res;
+  }
+
+  /** Writes the display firmware. Only after searchDisplayHub() in this session has unlocked it. */
+  async writeDisplayHub() {
+    const seen = this.results.dphub, file = this.fw.dphub, log = (m) => this.ui.log(m);
+    if (!seen?.unlock || !this.hub) throw new Error('Das Display-Update ist nicht freigegeben.');
+    const journal = await this.ui.journal.load(), repair = seen.unlock === 'repair';
+    this.hub = null; seen.unlock = undefined; // one search, one attempt
+    this.ui.step('Display-Firmware schreiben'); this.ui.writing(true);
+    const secure = async (backup) => {
+      await this.ui.journal.save({ open: true, time: new Date().toISOString(), backup });
+      const back = await this.ui.journal.load();
+      if (!back?.open || !same(back.backup, backup)) throw new Error('Die Sicherung ließ sich auf dem Gerät nicht ablegen. Es wurde nichts geschrieben.');
+      log('Sicherung in der App abgelegt, SHA-256 ' + await sha256(backup));
+    };
+    let result = new Error('Der Display-Hub antwortet nicht mehr. Es wurde nichts geschrieben.');
+    try {
+      await this.#toBridge();
+      await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), {
+        log, wait: this.pause, goal: this.goal, progress: (f) => this.ui.progress('dphub', f),
+        // Runs while the lines are up. The dock may have been swapped since the search, so compare everything again.
+        use: async (hub, r) => {
+          if (r.board !== seen.board || r.sha !== seen.sha || !same(r.now, seen.now)) throw new Error('Der Display-Hub meldet sich anders als bei der Prüfung. Es wurde nichts geschrieben.');
+          log('Display-Hub unverändert seit der Prüfung, Schreiben beginnt');
+          await writeHub(hub, file, r.now, { ...(repair ? { backup: journal.backup } : {}), secure, goal: this.goal, log, progress: (f) => this.ui.progress('dphub', f) });
+          result = null;
+        },
+      }));
+      if (result) throw result;
+    } catch (e) {
+      if (e.intact) await this.ui.journal.save({ ...await this.ui.journal.load(), open: false });
+      this.set('dphub', { state: 'error', why: e.message });
+      throw e;
+    } finally { this.ui.writing(false); }
+    await this.ui.journal.save({ ...await this.ui.journal.load(), open: false });
+    this.set('dphub', { state: 'written' });
+    log('Display-Firmware geschrieben und geprüft. Jetzt Neustart und Endkontrolle.');
+    await this.#power('Damit der Display-Hub mit der neuen Firmware startet');
+    await this.check();
+    const end = await this.searchDisplayHub();
+    log('Endkontrolle nach dem Neustart: ' + (end.state === 'ok' ? 'bestanden, Display-Hub läuft und enthält 3.13.005' : 'NICHT bestanden, ' + (end.why || end.state)));
+    return end;
   }
 
   // Leaves maintenance mode.

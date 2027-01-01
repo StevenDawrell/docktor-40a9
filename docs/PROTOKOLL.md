@@ -44,7 +44,7 @@ Ablauf: Metadatenzeile des nicht laufenden Platzes leeren, alle Zeilen schreiben
 
 ## Display-Hub
 
-Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nicht freigeben. Siehe `linux-dp-hub/`.
+Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nicht freigeben. Die App versucht stattdessen I2C an 0x39 und gibt das Schreiben nur frei, wenn alle Prüfungen stimmen (README 3.6). Siehe `linux-dp-hub/`.
 
 **Zweiter Weg über I2C, am 40A9 noch nicht bestätigt** (`web/js/dphub.js`):
 

@@ -18,6 +18,8 @@ export const MANIFEST = {
   ccg2: { name: 'CCG4_FW2.cyacd', sha: '74f6e92ff03c1c8476743770a476b60b49e55d6d78df56d2e3189ccf1b830dac' },
   bbfw: { name: 'cyusfw_210_R23.img', sha: 'aeac8b52838312b5abdb74b2cc6b4edb4d374adc28bc5a66ed6f06102d7ab1d6' },
   bbcfg: { name: 'cyus_bbcfg_210_R23.cyacd', sha: '44edbbfc406a3f02adbf9ab3864eb372351c40b864dbb7116d02d0cad0ca3f4e' },
+  // optional: everything else works without it
+  dphub: { name: 'leaf_firmware_duce_Ver3_13_005.eeprom', optional: true, sha: '6fc9827416aba7d03bd9be38aca76be4feb99a8a6af99dbab7cf77fc002a7913' },
 };
 
 async function inflate(u8, format) {
@@ -140,9 +142,9 @@ export const hx3Version = (d) => [d[0x2f], d[0x2e], d[0x2d], d[0x2c]];
 export const compare = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return Math.sign(a[i] - b[i]); return 0; };
 
 export function prepare(files) {
-  for (const id of Object.keys(MANIFEST)) if (!files[id]) throw new Error('Es fehlt: ' + (MANIFEST[id].source || MANIFEST[id].name));
+  for (const id of Object.keys(MANIFEST)) if (!files[id] && !MANIFEST[id].optional) throw new Error('Es fehlt: ' + (MANIFEST[id].source || MANIFEST[id].name));
   const ccg = [parseCyacd(files.ccg1), parseCyacd(files.ccg2)];
   for (const rows of ccg) if (rows.some((r) => r.data.length !== 256)) throw new Error('CCG4: Zeilenlänge falsch.');
   const ccgId = ccg[0][0].data.slice(224, 232);
-  return { audio: parseSrec(files.ptc), hx3: [files.hx3t1, files.hx3t2], ccg, ccgId, bridge: parseBridge(files.bbfw, files.bbcfg) };
+  return { audio: parseSrec(files.ptc), hx3: [files.hx3t1, files.hx3t2], ccg, ccgId, bridge: parseBridge(files.bbfw, files.bbcfg), dphub: files.dphub };
 }

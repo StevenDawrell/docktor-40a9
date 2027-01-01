@@ -90,7 +90,9 @@ I2C via the bridge uses vendor-out `0xC6` (write) / `0xC7` (read), `wValue = (ad
 
 ### 3.6 Display hub — Synaptics VMM2322 "Leaf" **[fwupd]/[inferred]**
 
-Lenovo updates it over the DisplayPort AUX channel, which neither Android nor the browser exposes. We reconstruct a **second path over I2C at address `0x39`** (8-bit `0x72`) — the default in Lenovo's `VmmUpdater.exe` and in fwupd — using the mailbox protocol from fwupd's `dell-dock` (Panamera/WD19) and `synaptics-mst` plugins: mailbox at `0x200110`, trigger `0x2000FC`, data `0x200120`, board id `0x0213`. Lenovo's `ccg4_dock_fw_update.exe -g` raises GPIO lines 7, 5, 10, 6, 11 (vendor-out `0xDB`) before DisplayPort detection; we do the same when the hub is silent. **This is unconfirmed on the 40A9**, the hub has a single firmware slot (no fallback), and so the app only searches, identifies and backs it up — it does not write it.
+Lenovo updates it over the DisplayPort AUX channel, which neither Android nor the browser exposes. We reconstruct a **second path over I2C at address `0x39`** (8-bit `0x72`) — the default in Lenovo's `VmmUpdater.exe` and in fwupd — using the mailbox protocol from fwupd's `dell-dock` (Panamera/WD19) and `synaptics-mst` plugins: mailbox at `0x200110`, trigger `0x2000FC`, data `0x200120`, board id `0x0213`. Lenovo's `ccg4_dock_fw_update.exe -g` raises GPIO lines 7, 5, 10, 6, 11 (vendor-out `0xDB`) before DisplayPort detection; we do the same when the hub is silent. **This is unconfirmed on the 40A9**, the hub has a single firmware slot (no fallback), so the app decides on the phone, offline, whether writing may be offered at all. The button appears only if the hub answers, its board id is `0x0213`, two full reads are identical, the hub's own checksums match for the whole flash *and* for a partial range (which proves that offset and length mean what we think), the content is a valid 40A9 image older than `3.13.005`, Lenovo's file matches its SHA-256 and the backup is saved. After the button, the app repeats the identification, writes 32 bytes into the unused tail as a write test, and only then erases, programs and reads back; on failure it restores the backup. A broken-off write can be continued from the backup stored in the app.
+
+Two things cannot be judged beforehand: whether the **chip erase** works on this hub, and whether it **boots the new firmware**. Both show only when they happen. Everything goes into one log file that survives an app restart.
 
 Full register-level detail is in **[docs/PROTOKOLL.md](docs/PROTOKOLL.md)**.
 
@@ -106,9 +108,9 @@ Full register-level detail is in **[docs/PROTOKOLL.md](docs/PROTOKOLL.md)**.
 | Bridge CY7C65210 | real docks | one real dock | **[measured]** |
 | USB hubs HX3 x2 | real docks | simulated only | **[inferred]**, not yet on hardware |
 | USB-PD CCG4 | real docks | simulated only | **[inferred]**, not yet on hardware |
-| Display hub VMM2322 | search only | not attempted | **[inferred]**, I2C route unconfirmed on 40A9 |
+| Display hub VMM2322 | simulated | simulated, unlocked only by passed checks | **[inferred]**, I2C route unconfirmed on 40A9 |
 
-The **app itself mirrors this table**: write paths that have only been simulated are deselected by default and labelled, and the display hub is read/back-up only. None of these boundaries is hidden behind marketing language.
+The **app itself mirrors this table**: write paths that have only been simulated are deselected by default and labelled, and the display hub has its own button that stays hidden until every check in section 3.6 has passed. None of these boundaries is hidden behind marketing language.
 
 ### 4.2 Two bugs in the field script
 
@@ -182,7 +184,7 @@ The simulator (`web/js/sim.js`) emulates the dock at the USB-transfer level, so 
 
 - Only files whose **SHA-256 matches Lenovo package 3.7.04** are ever written.
 - **Newer firmware is never overwritten** (docks exist with CCG4 `1.3.45` and HX3 `1.17.7.183`).
-- Everything written is **read back**; the CCG4 self-validates; bridge and hubs are backed up first; the display hub is backed up before any future write.
+- Everything written is **read back**; the CCG4 self-validates; bridge and hubs are backed up first; the display hub is backed up to a file and inside the app before the erase.
 - On the CCG4, only the **non-running** firmware slot is written — the running one stays as a fallback.
 - An interrupted audio or bridge update is **detected and resumed**.
 

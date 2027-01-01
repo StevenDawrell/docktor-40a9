@@ -40,7 +40,7 @@ test('full check and audio update through the native call format', async () => {
     throw new Error(op);
   };
   const t = new AndroidTransport({ call: (id, op, args) => handle(op, JSON.parse(args)).then((v) => window.__docktor(id, true, v), (e) => window.__docktor(id, false, e.message)) });
-  const flow = new Flow(t, fw, { status() {}, progress() {}, step() {}, writing() {}, log() {}, backup: async () => {}, powerCycle: async () => sim.powerCycle() });
+  const flow = new Flow(t, fw, { status() {}, progress() {}, step() {}, writing() {}, log() {}, journal: { load: async () => null }, backup: async () => {}, powerCycle: async () => sim.powerCycle() });
   await flow.check();
   assert.deepEqual(flow.plan().map((p) => p.id), ['audio']);
   const r = await flow.update(['audio']);
