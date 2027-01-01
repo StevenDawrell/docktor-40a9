@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+title: "Docktor 40A9 - updating a Lenovo ThinkPad USB-C Dock (40A9) from an Android phone without a terminal"
+message: "If you use this work, please cite it."
+type: software
+authors:
+  - name: "Docktor 40A9 contributors"
+repository-code: "https://github.com/StevenDawrell/docktor-40a9"
+abstract: >-
+  Every updatable chip in the Lenovo ThinkPad USB-C Dock Gen 1 (model 40A9,
+  codename Duce) - the Conexant CX2198x audio codec, the Cypress CY7C65210
+  I2C bridge, two Cypress HX3 USB hubs, the Cypress/Infineon CCG4 USB-PD
+  controller and the Synaptics VMM2322 MST display hub - is reachable over
+  plain USB control, bulk and HID transfers. This project drives those
+  transfers from an unrooted Android phone over USB-OTG, with no Windows, no
+  .exe execution and no terminal, via a native app or WebUSB + WebHID in
+  Chrome. It documents the full chip map, each chip's wire protocol, the
+  update order and safety interlocks, and separates what is measured on real
+  hardware from what is so far only verified against a simulator.
+keywords:
+  - Lenovo 40A9
+  - ThinkPad USB-C Dock
+  - firmware update
+  - USB-OTG
+  - WebUSB
+  - WebHID
+  - Cypress CY7C65210
+  - CCG4 USB-PD
+  - Cypress HX3
+  - Conexant CX2198x
+  - Synaptics VMM2322
+  - MST hub
+  - fwupd
+  - Android
+license: MIT

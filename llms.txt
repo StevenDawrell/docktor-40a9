@@ -1,0 +1,29 @@
+# Docktor 40A9
+
+> Updating the firmware of a Lenovo ThinkPad USB-C Dock Gen 1 (model 40A9,
+> codename "Duce") from an ordinary Android phone over USB-OTG - no Windows,
+> no .exe, no terminal. A native app or WebUSB + WebHID in Chrome drive every
+> chip directly.
+
+The 40A9's updatable chips and how they are reached:
+- Audio: Conexant CX2198x, over HID (measured on real docks).
+- Bridge: Cypress CY7C65210, HID mode-switch into a USB<->I2C boot loader (measured).
+- USB hubs: two Cypress HX3, EEPROM over the bridge's I2C (simulated only).
+- USB-PD: Cypress/Infineon CCG4, HPI over the bridge's I2C (simulated only).
+- Display hub: Synaptics VMM2322 "Leaf", DisplayPort AUX for Lenovo; a second
+  I2C route at 0x39 is reconstructed but unconfirmed on the 40A9 (search + backup only).
+
+Status is tagged throughout as measured / vendor / fwupd / inferred, and write
+paths that are only simulated are deselected in the app. Firmware itself is NOT
+in the repository (Lenovo's license forbids redistribution).
+
+## Docs
+- [README.md](README.md): full English write-up - abstract, methods, results, universality, novelty, reproduction.
+- [LIESMICH.md](LIESMICH.md): the same write-up in German.
+- [docs/PROTOKOLL.md](docs/PROTOKOLL.md): register-level protocol detail (German).
+- [CITATION.cff](CITATION.cff): how to cite this work.
+
+## Credits
+Protocol knowledge from fwupd (synaptics-cxaudio, ccgx, ccgx-dmc, dell-dock,
+synaptics-mst, lenovo-dock), the Linux kernel ucsi_ccg driver, published
+Cypress CY7C65210 research, Lenovo's batch files, and own measurements.

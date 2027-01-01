@@ -3,6 +3,7 @@ import { AndroidTransport, WebTransport } from './usb.js';
 import { SimTransport, demoFirmware } from './sim.js';
 import { identify, prepare, MANIFEST, hex } from './firmware.js';
 import * as store from './store.js';
+import { Stage } from './stage.js';
 
 const $ = (id) => document.getElementById(id);
 const native = window.DocktorUsb;
@@ -12,9 +13,9 @@ const ABOUT = {
   bridge: 'Cypress-Chip, über den das Dock sich meldet und gewartet wird. Ziel ist 0.1.0.23.',
   hx3t1: 'Erster USB-Hub (HX3). Ziel ist 1.14.7.183.', hx3t2: 'Zweiter USB-Hub (HX3).',
   ccg4: 'Handelt Strom und USB-C-Modus aus (CCG4). Ziel ist 1.3.40.',
-  dphub: 'Verteilt das Bild auf die Monitore (VMM2322). Er hört nur auf den DisplayPort-Hilfskanal, den Android und Chrome nicht freigeben. Dafür liegt im Projekt ein Werkzeug für einen Linux-USB-Stick.',
+  dphub: 'Verteilt das Bild auf die Monitore (Synaptics VMM2322). Lenovo aktualisiert ihn über den DisplayPort-Hilfskanal. Diese App probiert einen zweiten Weg über I2C, der am 40A9 noch nicht bestätigt ist: sie sucht, liest und sichert nur, sie schreibt nichts. Ein Monitor sollte angeschlossen und an sein.',
 };
-const WORD = { ok: 'aktuell', old: 'veraltet', newer: 'neuer als das Paket', unknown: 'nicht bewertet', error: 'Fehler', busy: 'wird geprüft', written: 'Neustart nötig', offsite: 'nur mit Linux-Stick', later: 'wird später geprüft' };
+const WORD = { ok: 'aktuell', old: 'veraltet', newer: 'neuer als das Paket', unknown: 'nicht bewertet', error: 'Fehler', busy: 'wird geprüft', written: 'Neustart nötig', offsite: 'nicht gefunden', later: 'wird später geprüft', idle: '' };
 let files = {}, flow, demo = false, lines = [], busy = false;
 
 function log(s) { lines.push(new Date().toTimeString().slice(0, 8) + ' ' + s); $('log').textContent = lines.join('\n'); }
@@ -23,9 +24,26 @@ function show(title, text = '', actions = []) {
   $('actions').replaceChildren(...actions.map(([label, fn, main]) => { const b = document.createElement('button'); b.textContent = label; if (main) b.className = 'main'; b.onclick = fn; return b; }));
 }
 const chip = (id) => document.querySelector(`[data-id=${id}]`);
-function paint(id, r) { const c = chip(id); c.dataset.state = r.state; c.querySelector('i').textContent = r.version && r.state !== 'busy' ? `${r.version}, ${WORD[r.state]}` : WORD[r.state]; c.why = r.why; }
-function blank() { for (const id of PARTS) { const c = chip(id); delete c.dataset.state; c.querySelector('i').textContent = ''; c.why = ''; } $('detail').textContent = 'Tippe auf einen Chip, um mehr zu erfahren.'; }
-for (const id of PARTS) chip(id).onclick = () => { $('detail').textContent = [NAME[id] + '. ' + ABOUT[id], chip(id).why].filter(Boolean).join(' '); };
+function paint(id, r) { const c = chip(id); c.dataset.state = r.state; c.querySelector('i').textContent = r.version && r.state !== 'busy' ? WORD[r.state] : WORD[r.state]; c.why = r.why; stage?.setState(id, r.state); }
+function blank() { for (const id of PARTS) { const c = chip(id); delete c.dataset.state; c.querySelector('i').textContent = ''; c.why = ''; stage?.setState(id, 'idle'); } current = null; for (const id of PARTS) chip(id).removeAttribute('aria-current'); $('detail').textContent = 'Tippe auf einen Chip im Dock, um mehr zu erfahren.'; }
+let current = null;
+for (const id of PARTS) chip(id).onclick = () => {
+  for (const p of PARTS) chip(p).setAttribute('aria-current', p === id);
+  current = id; $('detail').textContent = [NAME[id] + '. ' + ABOUT[id], chip(id).why].filter(Boolean).join(' ');
+};
+
+// 3D dock. Falls back to a flat grid if WebGL is missing.
+let stage = null;
+try {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  stage = new Stage($('stage'), reduced);
+  const place = () => {
+    const rect = $('board').getBoundingClientRect(); if (!rect.width) return;
+    const pos = stage.labelPositions(rect);
+    for (const id of PARTS) { const c = chip(id); c.style.left = pos[id].x + 'px'; c.style.top = pos[id].y + 'px'; }
+  };
+  stage.start(place); place();
+} catch (e) { $('board').classList.add('flat'); }
 
 async function saveFile(name, data) {
   if (native) return native.save(name, hex(data));
@@ -62,10 +80,11 @@ const check = () => guarded(async () => { blank(); await flow.check(); summary()
 function summary() {
   const plan = flow.plan(), r = flow.results, failed = PARTS.filter((id) => r[id]?.state === 'error');
   const back = ['Dock in den Normalbetrieb bringen', () => guarded(async () => { await flow.finish(); home('Fertig. Das Dock arbeitet wieder normal.'); })];
+  const hub = ['Display-Hub suchen', () => guarded(async () => { await flow.searchDisplayHub(); summary(); })];
   if (!plan.length) {
     const open = PARTS.filter((id) => ['error', 'unknown', 'later'].includes(r[id]?.state));
-    if (open.length) show('Nicht alles ließ sich prüfen', open.map((id) => `${NAME[id]}: ${r[id].why || WORD[r[id].state]}`).join('\n'), [[...back, true], ['Noch einmal prüfen', check]]);
-    else show('Alles aktuell', 'Der Display-Hub ist davon ausgenommen, er braucht den Linux-Stick. Das Dock steckt noch im Wartungsmodus und muss einmal vom Strom.', [[...back, true]]);
+    if (open.length) show('Nicht alles ließ sich prüfen', open.map((id) => `${NAME[id]}: ${r[id].why || WORD[r[id].state]}`).join('\n'), [[...back, true], hub, ['Noch einmal prüfen', check]]);
+    else show('Alles aktuell', 'Das Dock steckt noch im Wartungsmodus und muss einmal vom Strom. Der Display-Hub war nicht dabei. Die Suche über I2C kann es versuchen, wenn ein Monitor angeschlossen und an ist.', [[...back, true], hub]);
     return;
   }
   const picked = new Set(plan.filter((p) => !p.untested).map((p) => p.id));

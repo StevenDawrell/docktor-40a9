@@ -43,7 +43,7 @@ export class SimTransport {
     const p = { old: 0x22, newer: 0x2d }[opts.ccg4] ?? 0x28;
     this.slots = [id(p), id(p)]; this.valid = [true, true]; this.running = 2; this.rows = new Map();
     this.hpi = { buf: new Uint8Array(256), intr: 0, resp: 0, flashing: false };
-    this.devices = new Set([AUDIO, DOCK]); this.writes = [];
+    this.devices = new Set([AUDIO, DOCK]); this.writes = []; this.gpio = 0; this.hubAddr = opts.dphub === 'found';
   }
   #tick(op) { this.fault(op); return new Promise((r) => (this.delay ? setTimeout(r, this.delay) : queueMicrotask(r))); }
   mode(id) { this.devices = new Set([AUDIO, id]); }
@@ -107,7 +107,7 @@ export class SimTransport {
       };
     }
     if (id === BRIDGE) {
-      const ptr = [0, 0]; let job = null, hpiReg = 0;
+      const ptr = [0, 0]; let job = null, hpiReg;
       const H = s.hpi, answer = (c) => { H.resp = c; H.intr = 1; };
       const hpiRead = (reg, n) => {
         if (reg === 0) return Uint8Array.of(0x94 | s.running);
@@ -134,21 +134,30 @@ export class SimTransport {
         }
         answer(5);
       };
-      d.vendorOut = async (req, v, len) => { await alive('i2c'); job = { rd: req === 0xc7, port: v >> 15, addr: v >> 8 & 127, len }; if (req !== 0xc6 && req !== 0xc7) stall('req'); };
+      d.vendorOut = async (req, v, len) => {
+        await alive('i2c');
+        if (req === 0xdb) { s.gpio = len; return; } // wValue=gpio, wIndex=value(len arg)
+        if (req !== 0xc6 && req !== 0xc7) stall('req');
+        job = { rd: req === 0xc7, port: v >> 15, addr: v >> 8 & 127, len };
+      };
       d.bulkOut = async (e, b) => {
         await alive('i2c');
         if (!job || job.rd || b.length !== job.len || e !== [1, 4][job.port]) stall('bulk');
         if (job.addr === 0x51) {
           const a = b[0] << 8 | b[1]; ptr[job.port] = a;
           if (b.length > 2) { const page = b.slice(2); if (a % 64 + page.length > 64) stall('page'); s.writes.push('hx3'); s.ee[job.port].set(page, a); }
-        } else if (job.addr === 8 && job.port === 0) { hpiReg = b[0] | b[1] << 8; if (b.length > 2) hpiWrite(hpiReg, b.slice(2)); } else stall('nak');
+        } else if (job.addr === 8 && job.port === 0) { hpiReg = b[0] | b[1] << 8; if (b.length > 2) hpiWrite(hpiReg, b.slice(2)); }
+        else if (job.addr === 0x59 && job.port === 0) { /* EEPROM id page: ACK writes */ }
+        else stall('nak');
       };
       d.bulkIn = async (e, len) => {
         if (e === [0x83, 0x86][job?.port]) return Uint8Array.of(0, 0, 0);
         await alive('i2c');
         if (!job?.rd || len !== job.len || e !== [0x82, 0x85][job.port]) stall('bulk');
-        if (job.addr === 8) return hpiRead(hpiReg, len);
-        const a = ptr[job.port]; ptr[job.port] += len; return s.ee[job.port].slice(a, a + len);
+        if (job.addr === 0x4a) { if (s.hubAddr && s.gpio && job.port === 0) return new Uint8Array(len); stall('nak'); }
+        if (job.addr === 8) { if (hpiReg === undefined) stall('nak'); return hpiRead(hpiReg, len); }
+        if (job.addr === 0x51) { const a = ptr[job.port]; ptr[job.port] += len; return s.ee[job.port].slice(a, a + len); }
+        stall('nak');
       };
     }
     return d;

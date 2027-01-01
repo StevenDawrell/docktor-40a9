@@ -1,29 +1,32 @@
+@font-face{font-family:Bricolage;src:url(fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
 /* The circuit board is the interface: solder mask, copper, silkscreen. The rest stays quiet. */
 :root { --case: #c9d3d0; --ink: #10211c; --mask: #0d5a48; --mask-deep: #083f33; --copper: #d99a5b; --silk: #f2f6f1; --bad: #a3190f; --soft: #3f544d;
   font: 17px/1.5 system-ui, Roboto, sans-serif; color: var(--ink); background: var(--case); }
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { max-width: 34rem; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) 1rem 2rem; }
-h1, h2, .chip b { font-family: "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", system-ui, sans-serif; }
+h1, h2 { font-family: Bricolage, "Roboto Condensed", system-ui, sans-serif; font-weight: 700; font-variation-settings: "wght" 700, "opsz" 36; }
 h1 { font-size: 2.6rem; line-height: 1; margin: .4rem 0 .2rem; letter-spacing: -.02em; }
 h2 { font-size: 1.55rem; line-height: 1.2; margin: 0 0 .4rem; }
 header p { margin: 0 0 1rem; color: var(--soft); }
 
-#board { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.1rem .8rem; padding: 1.5rem 1.1rem 1.5rem 2rem; border-radius: 1.4rem .4rem .4rem 1.4rem;
-  background: radial-gradient(circle at 97% 7%, var(--case) 0 .32rem, var(--copper) .34rem .5rem, transparent .52rem), radial-gradient(circle at 97% 93%, var(--case) 0 .32rem, var(--copper) .34rem .5rem, transparent .52rem),
-    repeating-linear-gradient(90deg, transparent 0 22px, var(--mask-deep) 22px 24px), var(--mask); }
-.port { position: absolute; left: -.35rem; top: 50%; width: 1rem; height: 3.4rem; margin-top: -1.7rem; border-radius: .5rem; background: #8b9794; border: .2rem solid #5d6966; }
-.chip { grid-column: span 2; min-height: 5.2rem; padding: .5rem .55rem; text-align: left; font: inherit; color: var(--silk); background: #1b2321; border: 0; border-radius: .2rem; cursor: pointer; position: relative;
-  box-shadow: 0 0 0 .22rem var(--mask), 0 0 0 .34rem var(--copper); }
-.chip[data-id=ccg4] { grid-column: 1 / 3; } .chip[data-id=dphub] { grid-column: span 2; }
-.chip::before { content: ""; position: absolute; right: .45rem; top: .45rem; width: .6rem; height: .6rem; border-radius: 50%; background: #55605c; }
-.chip b { display: block; font-size: 1.02rem; line-height: 1.15; padding-right: .8rem; }
-.chip i { font-style: normal; font-size: .84rem; line-height: 1.25; display: block; margin-top: .3rem; color: #c3d0ca; overflow-wrap: anywhere; }
-.chip[data-state=ok]::before, .chip[data-state=newer]::before { background: #6fe08f; }
-.chip[data-state=old]::before, .chip[data-state=written]::before { background: #ffc24b; }
-.chip[data-state=error]::before { background: #ff6a5a; }
-.chip[data-state=busy]::before { background: #fff; animation: blink .7s steps(2) infinite; }
-@keyframes blink { 50% { opacity: .15; } }
+#board { position: relative; width: 100%; aspect-ratio: 5 / 4; max-height: 62vh; margin: .2rem 0 .3rem; }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#chips { position: absolute; inset: 0; pointer-events: none; }
+.chip { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; text-align: center; font: inherit; color: var(--silk); background: rgba(8,12,11,.8); border: .1rem solid rgba(217,154,91,.45); border-radius: .45rem; padding: .18rem .45rem; cursor: pointer; transition: border-color .2s, background .2s; line-height: 1.05; white-space: nowrap; }
+.chip b { display: block; font-size: .82rem; font-weight: 600; }
+.chip i { font-style: normal; font-size: .66rem; display: block; color: #aeb9b3; }
+.chip i:empty { display: none; }
+.chip[data-state=ok], .chip[data-state=newer] { border-color: #4cd07d; }
+.chip[data-state=old], .chip[data-state=written] { border-color: #ffc24b; }
+.chip[data-state=error] { border-color: #ff6a5a; }
+.chip[aria-current=true] { background: rgba(217,154,91,.28); border-color: var(--copper); }
+/* Fallback when the 3D canvas is off: a plain grid. */
+#board.flat { aspect-ratio: auto; background: var(--mask); border-radius: .8rem; padding: 1rem; }
+#board.flat #stage { display: none; }
+#board.flat #chips { position: static; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .7rem; }
+#board.flat .chip { position: static; transform: none; min-height: 4rem; }
+
 #detail { margin: .8rem 0 1.6rem; color: var(--soft); font-size: .95rem; }
 
 #now p { margin: 0 0 1rem; white-space: pre-line; }

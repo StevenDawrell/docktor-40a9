@@ -95,3 +95,15 @@ test('original Lenovo files: recognise, parse, full update', { skip: !(dir && ex
   await flow.update(all(flow));
   assert.deepEqual(states(await flow.update(['ccg4'])), GOOD);
 });
+
+test('display-hub search: no hub on 0x39, fall back and restore the lines', async () => {
+  const a = rig({});
+  await a.flow.searchDisplayHub();
+  assert.equal(a.flow.results.dphub.state, 'offsite'); // nothing answered on 0x39 or the fallback scan
+  assert.equal(a.t.gpio, 0); // GPIOs always put back
+  const b = rig({ dphub: 'found' });
+  await b.flow.searchDisplayHub();
+  // 0x39 stays silent in the sim; the broad fallback still turns up the extra address.
+  assert.equal(b.flow.results.dphub.state, 'unknown');
+  assert.equal(b.t.gpio, 0);
+});

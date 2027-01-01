@@ -1,8 +1,9 @@
 // Order of work: look first, write only what is older, then look again.
 import { AUDIO, DOCK, BRIDGE, LOADER, sleep } from './usb.js';
 import * as D from './dock.js';
+import { diagnose } from './dphub.js';
 
-// The display hub sits on DisplayPort AUX, which neither Android nor Chrome exposes.
+// The display hub sits on DisplayPort AUX; a second, unconfirmed path reaches it over I2C.
 export const PARTS = ['audio', 'bridge', 'hx3t1', 'hx3t2', 'ccg4', 'dphub'];
 // Write paths that have never run on a real dock.
 export const UNTESTED = new Set(['hx3t1', 'hx3t2', 'ccg4']);
@@ -117,6 +118,22 @@ export class Flow {
     this.ui.step('Ergebnis kontrollieren');
     return this.check();
   }
+  // Searches for the display hub over I2C. Reads and backs up only; writes no firmware.
+  async searchDisplayHub() {
+    await this.#toBridge();
+    const log = (m) => this.ui.log(m);
+    const progress = (f) => this.ui.progress('dphub', f);
+    const r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress }));
+    if (r.now) { try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch { /* demo, or user cancelled */ } }
+    if (r.state === 'offsite') {
+      // Nothing answered on 0x39. Fall back to a broad scan of both buses.
+      const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log));
+      if (scan.news.length) { this.set('dphub', { state: 'unknown', version: scan.news.join(', '), why: 'Eine andere Adresse hat geantwortet. Update von hier nicht möglich.' }); return scan; }
+    }
+    this.set('dphub', r);
+    return r;
+  }
+
   // Leaves maintenance mode.
   finish() { return this.#power('Damit das Dock wieder normal arbeitet'); }
 }

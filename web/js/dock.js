@@ -132,6 +132,50 @@ export async function i2c(d) {
 // Reads stalled once in the field after a long session, so retry whole blocks.
 async function retry(fn) { for (let t = 0; ; t++) try { return await fn(); } catch (e) { if (t === 3) throw e; await sleep(60); } }
 
+/* Display-hub search. Lenovo raises bridge GPIOs before DP detection; the hub
+   may only answer then. Writes no firmware, but the probe write and the GPIOs
+   change state, so this is not read-only. The hub's I2C protocol is not public,
+   so a new address stays a lead: Docktor never writes to it. */
+const DP_GPIOS = [7, 5, 10, 6, 11];
+const KNOWN = { 0x08: 'USB-PD (CCG4)', 0x51: 'USB-Hub-EEPROM (HX3)', 0x59: 'EEPROM-Kennseite (vermutet)' };
+async function setGpios(d, value) { for (const g of DP_GPIOS) await d.vendorOut(0xdb, g, value); }
+async function scanBus(bus, withProbe) {
+  const found = {};
+  for (const port of [0, 1]) {
+    for (let a = 8; a < 0x78; a++) {
+      let ack = false;
+      try { await bus.read(port, a, 1); ack = true; } catch { /* NAK */ }
+      // CCG4 NAKs plain reads but ACKs writes, so the hub might too. EEPROMs (0x50-0x5f) are left out of the write probe.
+      if (!ack && withProbe && (a < 0x50 || a > 0x5f)) {
+        try { await bus.write(port, a, [0]); ack = true; } catch { /* NAK */ }
+      }
+      if (ack) (found[port] ||= []).push(a);
+    }
+  }
+  return found;
+}
+export async function dphubScan(d, report) {
+  const bus = await i2c(d);
+  const base = await scanBus(bus, true);
+  report('Bus ohne DP-Signal: ' + describe(base));
+  let raised = {};
+  try {
+    await setGpios(d, 1);
+    await sleep(5000);
+    raised = await scanBus(bus, true);
+    report('Bus mit DP-Signal: ' + describe(raised));
+  } finally {
+    try { await setGpios(d, 0); } catch { /* best effort */ }
+  }
+  const news = [];
+  for (const port of [0, 1]) {
+    const before = new Set(base[port] || []);
+    for (const a of raised[port] || []) if (!before.has(a) && !(a in KNOWN)) news.push(`Port ${port} 0x${a.toString(16)}`);
+  }
+  return { base, raised, news };
+}
+const describe = (f) => [0, 1].map((p) => `Port ${p}: ` + ((f[p] || []).map((a) => '0x' + a.toString(16) + (KNOWN[a] ? ` (${KNOWN[a]})` : '')).join(', ') || 'nichts')).join(' | ');
+
 /* HX3 hub EEPROMs. port 0 = tier 1, port 1 = tier 2, both at 0x51 */
 const PAGE = 64;
 export async function eepromRead(bus, port, from, len, progress = () => {}) {
