@@ -29,12 +29,13 @@ export const sameFirmware = (a, b) => same(a.slice(0, SLOTS[0]), b.slice(0, SLOT
 
 /**
  * Lenovo's tool raises these lines before it looks for the hub and drops them afterwards. It tries all five and
- * ignores every refusal, so a dock need not have them all. A real 40A9 refused at least one. Returns those that were set.
+ * ignores every refusal, so a dock need not have them all. A real 40A9 takes 7, 10 and 11 and refuses 5 and 6.
+ * Returns those that were set.
  */
-export async function setLines(d, on, log = () => {}) {
+export async function setLines(d, on, log = () => {}, which = GPIOS) {
   const level = async (g) => { try { const r = await d.vendorIn(0xda, g, 0, 2); return r[0] ? `Fehler ${r[0]}` : r[1]; } catch { return '?'; } };
   const set = [], notes = [];
-  for (const g of GPIOS) {
+  for (const g of which) {
     const before = await level(g);
     let ok = true;
     try { await d.vendorOut(0xdb, g, on ? 1 : 0); set.push(g); } catch { ok = false; }
@@ -45,8 +46,9 @@ export async function setLines(d, on, log = () => {}) {
 }
 
 export class Hub {
-  constructor(bus, port, wait = sleep) { this.bus = bus; this.port = port; this.sleep = wait; }
-  async reg(addr, len) { await this.bus.write(this.port, HUB, le(addr)); return this.bus.read(this.port, HUB, len); }
+  // stop: end the address write with a stop, or go straight on to the read
+  constructor(bus, port, wait = sleep, stop = true) { this.bus = bus; this.port = port; this.sleep = wait; this.stop = stop; }
+  async reg(addr, len) { await this.bus.write(this.port, HUB, le(addr), this.stop); return this.bus.read(this.port, HUB, len); }
   put(addr, bytes) { return this.bus.write(this.port, HUB, [...le(addr), ...bytes]); }
   // misses: how many failed polls in a row are tolerated. The hub may be deaf for a moment while it works.
   async command(cmd, offset = 0, length = 0, data = null, misses = 5) {
@@ -93,13 +95,35 @@ export class Hub {
 
 /** Looks at the hub's own address only. Sets a register pointer and reads, changes nothing in the hub. */
 export async function find(bus, wait = sleep, log = () => {}) {
-  for (const port of [0, 1]) {
-    const hub = new Hub(bus, port, wait);
+  for (const port of [0, 1]) for (const stop of [true, false]) {
+    const hub = new Hub(bus, port, wait, stop), name = `Port ${port}${stop ? '' : ' ohne Stop'}`;
     try {
       const a = await hub.reg(BOOT, 4), b = await hub.reg(BOOT, 4);
       if (same(a, b) && !a.every((x) => x === 255) && !a.every((x) => x === 0)) return { hub, boot: a };
-      log(`Port ${port}: Antwort unbrauchbar, ${h2(a)} / ${h2(b)}`);
-    } catch (e) { log(`Port ${port}: ${e.message}`); }
+      log(`${name}: Antwort unbrauchbar, ${h2(a)} / ${h2(b)}`);
+    } catch (e) { log(`${name}: ${e.message}`); }
+  }
+  return null;
+}
+
+/**
+ * Nobody answered with all lines up. On a real 40A9 port 0 then failed differently than without the lines, so try the
+ * lines one by one and write down every USB step. Ends with the lines as they were when the hub answered, else all up.
+ */
+async function examine(d, bus, lines, wait, log) {
+  for (const on of [[], ...lines.map((g) => [g]), lines]) {
+    await setLines(d, false, () => {}, lines);
+    if (on.length) await setLines(d, true, () => {}, on);
+    await wait(3000);
+    const name = on.length ? 'Leitung ' + on.join('+') : 'Ohne Leitungen';
+    for (const port of [0, 1]) {
+      let eeprom = true;
+      try { await bus.read(port, 0x51, 1, 300); } catch { eeprom = false; }
+      log(`${name}, Port ${port}: EEPROM 0x51 ${eeprom ? 'antwortet' : 'antwortet NICHT'}`);
+      for (const stop of [true, false]) log(`${name}, Port ${port}, 0x39 ${stop ? 'mit' : 'ohne'} Stop: ${await bus.trace(port, HUB, le(BOOT), 4, stop)}`);
+    }
+    const hit = on.length && await find(bus, wait);
+    if (hit) { log(`Display-Hub antwortet mit ${name}`); return hit; }
   }
   return null;
 }
@@ -253,7 +277,8 @@ export async function diagnose(d, bus, { log = () => {}, progress = () => {}, us
   try {
     if (!hit) { lines = await setLines(d, true, log); await wait(5000); log('Suche mit gesetzten Leitungen, wie bei Lenovos Display-Update'); hit = await find(bus, wait, log); say(hit); }
     if (!hit && !lines.length) return { state: 'offsite', why: 'Das Dock hat keine der Leitungen für den Display-Hub angenommen. Ohne sie antwortet er nicht.' };
-    if (!hit) return { state: 'offsite', why: 'Der Display-Hub antwortet nicht über USB. Ist ein Monitor am Dock angeschlossen und an?' };
+    if (!hit && bus.trace) { log('Genaue Untersuchung, Leitungen einzeln'); hit = await examine(d, bus, lines, wait, log); if (hit) say(hit); }
+    if (!hit) return { state: 'offsite', why: 'Der Display-Hub hat über USB nicht verwertbar geantwortet.' };
     const r = await inspect(hit.hub, progress, log, goal);
     if (use) await use(hit.hub, r);
     return r;

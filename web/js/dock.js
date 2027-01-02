@@ -104,7 +104,7 @@ export async function bridgeWrite(d, fw, progress, backup) {
    - A read nobody answers ends empty with note 25 01 00. After that the port stays dead
      until its pipes are cleared and it gets reset command 0xC9.
    - A one-byte write with stop to an address where nobody is still reports success. Only a read,
-     a longer write (a5 xx 00) or a write without stop tells whether a chip is there.
+     a longer write (a5 xx 00) without stop too, tells whether a chip is there.
    - Notes: bit 0 error, bit 2 nobody answered the address; the second byte counts what was not sent.
    - 32-byte reads timed out, 16 and 28 bytes worked. */
 export async function i2c(d) {
@@ -135,7 +135,20 @@ export async function i2c(d) {
     for (const mode of [0, 1]) try { bad ||= !!((await d.vendorIn(0xc8, n << 15 | mode, 0, 3))[0] & 1); } catch { /* status is only a hint */ }
     if (bad) await recover(n);
   }
+  // One write and one read, every step spelled out for the log. Never throws.
+  const trace = async (n, addr, data, len, stop) => {
+    const out = [], t = (t0) => ` (${Date.now() - t0} ms)`;
+    const step = async (name, fn) => { const t0 = Date.now(); try { const r = await fn(); out.push(`${name} ${r instanceof Uint8Array ? hex(r) || 'leer' : 'ok'}${t(t0)}`); return true; } catch { out.push(`${name} Fehler${t(t0)}`); return false; } };
+    const state = async () => { const s = []; for (const mode of [0, 1]) try { s.push(hex(await d.vendorIn(0xc8, n << 15 | mode, 0, 3))); } catch { s.push('?'); } out.push('Status ' + s.join('/')); };
+    if (await step('Schreibbefehl', () => d.vendorOut(0xc6, wv(n, addr, stop ? 1 : 0), data.length))) await step('Daten', () => d.bulkOut(ep[n].out, Uint8Array.from(data)));
+    await step('Meldung', () => d.bulkIn(ep[n].note, 3, 500)); await state();
+    if (await step('Lesebefehl', () => d.vendorOut(0xc7, wv(n, addr, 3), len))) await step('Antwort', () => d.bulkIn(ep[n].in, len, 1500));
+    await step('Meldung', () => d.bulkIn(ep[n].note, 3, 500)); await state();
+    await recover(n);
+    return out.join(', ');
+  };
   return {
+    trace,
     write: (n, addr, data, stop = true) => guard(n, async () => {
       await d.vendorOut(0xc6, wv(n, addr, stop ? 1 : 0), data.length);
       await d.bulkOut(ep[n].out, Uint8Array.from(data));
@@ -153,40 +166,34 @@ export async function i2c(d) {
 // Reads stalled once in the field after a long session, so retry whole blocks.
 async function retry(fn) { for (let t = 0; ; t++) try { return await fn(); } catch (e) { if (t === 3) throw e; await sleep(60); } }
 
-/* Display-hub search. Lenovo raises bridge GPIOs before DP detection; the hub
-   may only answer then. Writes no firmware, but the probe write and the GPIOs
-   change state, so this is not read-only. A new address stays a lead: Docktor
-   never writes anything else to it. */
-const KNOWN = { 0x08: 'USB-PD (CCG4)', 0x51: 'USB-Hub-EEPROM (HX3)', 0x59: 'EEPROM-Kennseite (vermutet)' };
+/* Broad display-hub search. Reads one byte per address and writes nothing to unknown chips.
+   A one-byte probe write is useless on this bridge: a real dock confirmed it for every address, with and without
+   stop, and the open transfers then blocked the port. So chips that refuse a plain read, as CCG4 does, stay
+   invisible. The EEPROM at 0x51 sits on both ports and proves that a pass can be trusted. */
+const KNOWN = { 0x08: 'USB-PD (CCG4)', 0x51: 'USB-Hub-EEPROM (HX3)', 0x59: 'EEPROM-Kennseite (vermutet)' }, WITNESS = 0x51;
 async function scanBus(bus, progress) {
   const found = {};
   for (const port of [0, 1]) {
+    const hits = [], there = async (a) => { try { await bus.read(port, a, 1, 300); return true; } catch { return false; } };
     for (let a = 8; a < 0x78; a++) {
       progress((port + (a - 8) / 0x70) / 2);
-      let ack = false;
-      try { await bus.read(port, a, 1, 300); ack = true; } catch { /* NAK */ }
-      // CCG4 NAKs plain reads until a register is set, so the hub might too. Without stop,
-      // because one byte with stop reports success even where no chip is. Not for EEPROMs (0x50-0x5f).
-      if (!ack && (a < 0x50 || a > 0x5f)) {
-        try { await bus.write(port, a, [0], false); ack = true; } catch { /* NAK */ }
-        // ends the open transfer, whatever comes back
-        if (ack) try { await bus.read(port, a, 1, 300); } catch { /* fine */ }
-      }
-      if (ack) (found[port] ||= []).push(a);
+      if (await there(a)) hits.push(a);
+      if (a === 0x10 && !await there(WITNESS)) break; // dead port: no use in going on
     }
+    found[port] = hits.includes(WITNESS) && hits.length < 20 && await there(WITNESS) ? hits : null;
   }
   return found;
 }
 export async function dphubScan(d, report, wait = sleep, progress = () => {}) {
   const bus = await i2c(d);
   const base = await scanBus(bus, (f) => progress(f / 2));
-  report('Bus ohne DP-Signal: ' + describe(base));
+  report('Bus ohne gesetzte Leitungen: ' + describe(base));
   let raised = {};
   try {
     await setLines(d, true, report);
     await wait(5000);
     raised = await scanBus(bus, (f) => progress(0.5 + f / 2));
-    report('Bus mit DP-Signal: ' + describe(raised));
+    report('Bus mit gesetzten Leitungen: ' + describe(raised));
   } finally {
     await setLines(d, false, report);
   }
@@ -197,7 +204,7 @@ export async function dphubScan(d, report, wait = sleep, progress = () => {}) {
   }
   return { base, raised, news };
 }
-const describe = (f) => [0, 1].map((p) => `Port ${p}: ` + ((f[p] || []).map((a) => '0x' + a.toString(16) + (KNOWN[a] ? ` (${KNOWN[a]})` : '')).join(', ') || 'nichts')).join(' | ');
+const describe = (f) => [0, 1].map((p) => `Port ${p}: ` + (f[p] ? f[p].map((a) => '0x' + a.toString(16) + (KNOWN[a] ? ` (${KNOWN[a]})` : '')).join(', ') : 'nicht verwertbar, das bekannte EEPROM 0x51 antwortet nicht verlässlich')).join(' | ');
 
 /* HX3 hub EEPROMs. port 0 = tier 1, port 1 = tier 2, both at 0x51 */
 const PAGE = 64;

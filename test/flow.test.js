@@ -133,7 +133,18 @@ test('display-hub search goes on when the dock refuses some lines, as a real 40A
   await a.flow.check(); assert.equal((await a.flow.searchDisplayHub()).version, '3.12.005'); assert.equal(a.t.gpio, 0);
   assert.ok(a.log.some((x) => /7: abgelehnt.*10: 0 -> 1/.test(x)));
   const b = rig({ noLine: [7, 5, 10, 6, 11] }); await b.flow.check(); await b.flow.searchDisplayHub();
-  assert.equal(b.flow.results.dphub.state, 'offsite'); assert.match(b.flow.results.dphub.why, /keine der Leitungen/); assert.ok(b.log.some((x) => /Bus mit DP-Signal/.test(x)));
+  assert.equal(b.flow.results.dphub.state, 'offsite'); assert.match(b.flow.results.dphub.why, /keine der Leitungen/); assert.ok(b.log.some((x) => /Bus mit gesetzten Leitungen/.test(x)));
+});
+test('broad search: only real answers count, a blocked port is called unusable, nothing is written to unknown chips', async () => {
+  const a = rig({}), sent = []; await a.flow.check();
+  const open = a.t.open.bind(a.t); a.t.open = async (id) => { const d = await open(id), out = d.vendorOut; d.vendorOut = (q, v, l) => { if (q === 0xc6) sent.push(v >> 8 & 127); return out(q, v, l); }; return d; };
+  await a.flow.searchDisplayHub();
+  assert.ok(a.log.some((x) => /^Bus ohne gesetzte Leitungen: Port 0: 0x51 [^,]*, 0x59 [^,]*\| Port 1: 0x51 [^,]*$/.test(x)), a.log.join('\n'));
+  assert.equal(a.flow.results.dphub.state, 'offsite'); assert.deepEqual([...new Set(sent)], [0x39]);
+  const b = rig({ blocks: true }); await b.flow.check(); await b.flow.searchDisplayHub();
+  assert.ok(b.log.some((x) => /^Bus mit gesetzten Leitungen: Port 0: nicht verwertbar.*Port 1: 0x51/.test(x)));
+  assert.ok(b.log.some((x) => /^Leitung 7, Port 0: EEPROM 0x51 antwortet NICHT/.test(x)) && b.log.some((x) => /^Leitung 7, Port 1, 0x39 mit Stop: .*Meldung a50400/.test(x)));
+  assert.equal(b.t.gpio, 0); assert.equal((await b.flow.check()).ccg4.state, 'ok');
 });
 test('a search that breaks off without an answer does not claim one', async () => {
   const { flow, t } = rig({}); await flow.check(); let n = 0;

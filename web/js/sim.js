@@ -43,7 +43,7 @@ export class SimTransport {
     const p = { old: 0x22, newer: 0x2d }[opts.ccg4] ?? 0x28;
     this.slots = [id(p), id(p)]; this.valid = [true, true]; this.running = 2; this.rows = new Map();
     this.hpi = { buf: new Uint8Array(256), intr: 0, resp: 0, flashing: false };
-    this.devices = new Set([AUDIO, DOCK]); this.notes = [[], []]; this.dead = [0, 0]; this.writes = []; this.gpio = 0; this.hubAddr = opts.dphub === 'found'; this.hub = opts.hub; this.noLine = opts.noLine; // lines the dock refuses
+    this.devices = new Set([AUDIO, DOCK]); this.notes = [[], []]; this.dead = [0, 0]; this.writes = []; this.gpio = 0; this.hubAddr = opts.dphub === 'found'; this.hub = opts.hub; this.blocks = opts.blocks; this.noLine = opts.noLine; // lines the dock refuses
   }
   #tick(op) { this.fault(op); return new Promise((r) => (this.delay ? setTimeout(r, this.delay) : queueMicrotask(r))); }
   mode(id) { this.devices = new Set([AUDIO, id]); }
@@ -150,7 +150,8 @@ export class SimTransport {
         await alive('i2c');
         if (!job || job.rd || b.length !== job.len || e !== [1, 4][job.port]) stall('bulk');
         if (dead[job.port]) stall('dead port');
-        if (!there()) { const quiet = job.stop && b.length < 2; notes[job.port].push(quiet ? [0x80, 0, 0] : [0xa5, b.length, 0]); if (!quiet) dead[job.port] = 8; return; }
+        if (!there()) { if (s.blocks && s.gpio && job.port === 0) stall('timeout'); const quiet = b.length < 2; // a real 40A9 confirms any single byte
+           notes[job.port].push(quiet ? [0x80, 0, 0] : [0xa5, b.length, 0]); if (!quiet) dead[job.port] = 8; return; }
         notes[job.port].push([job.stop ? 0x80 : 0xa0, 0, 0]);
         if (job.addr === 0x39) await s.hub.write(0, 0x39, b);
         else if (job.addr === 0x51) {
@@ -165,6 +166,7 @@ export class SimTransport {
         if (!job?.rd || len !== job.len || e !== [0x82, 0x85][job.port]) stall('bulk');
         if (dead[job.port]) stall('dead port');
         if (len > 28) stall('timeout');
+        if (s.blocks && s.gpio && job.port === 0) stall('timeout');
         if (!there() || job.addr === 8 && hpiReg === undefined) { notes[job.port].push([0x25, len, 0]); dead[job.port] = 8; return new Uint8Array(0); }
         notes[job.port].push([0, 0, 0]);
         if (job.addr === 0x39) return s.hub.read(0, 0x39, len);
