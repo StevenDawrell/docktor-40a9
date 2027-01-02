@@ -56,9 +56,9 @@ Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nich
 | Briefkasten ab `0x200110`, Auslöser `0x2000FC` | fwupd, Familie Panamera | für Leaf abgeleitet |
 | Leitungen 7, 5, 10, 6, 11 über `0xDB` | Disassemblierung von `ccg4_dock_fw_update.exe -g` | belegt |
 | Das 40A9 nimmt davon 7, 10 und 11 an, 5 und 6 nicht | echtes 40A9. Lenovos Programm ignoriert abgelehnte Leitungen | gemessen |
-| Auf 0x39 antwortet niemand, mit keiner Kombination der Leitungen 7, 10 und 11 | ein echtes 40A9, App 0.3.3: NAK `a5 04 00` auf beiden Ports, mit und ohne Stop, während das EEPROM 0x51 jedes Mal antwortete | gemessen |
+| Auf 0x39 antwortet niemand, mit keiner Kombination der Leitungen 7, 10 und 11 | echtes 40A9, App 0.3.3, zwei Läufe: NAK `a5 04 00` auf beiden Ports, mit und ohne Stop, während das EEPROM 0x51 jedes Mal antwortete | gemessen |
 | Kein unbekannter Chip auf 0x08 bis 0x77 antwortet auf einen Lesezugriff | dasselbe Dock: Port 0 `0x08`, `0x51`, `0x59`, Port 1 `0x51`. `0x08` (CCG4) antwortet auf reines Lesen nicht immer, sein Fehlen mit gesetzten Leitungen sagt also nichts | gemessen |
-| Einschränkungen | ein Dock, ein Handy, kein Bild am Monitor während der Suche, Leitungen 5 und 6 nicht setzbar. Chips, die reines Lesen ablehnen, bleiben auf anderen Adressen als 0x39 unsichtbar | |
+| Einschränkungen | ein Handy, unbekannt ob beide Läufe am selben Dock, kein Bild am Monitor während der Suche, Leitungen 5 und 6 nicht setzbar. Chips, die reines Lesen ablehnen, bleiben auf anderen Adressen als 0x39 unsichtbar | |
 | Ältere Suchläufe (App 0.3.1 und 0.3.2) | Nach jedem Zurücksetzen zählten Handy und Bridge ihre USB-Pakete verschieden (DATA0/DATA1), die Bridge verwarf Pakete als Wiederholung | ungültig, behoben in 0.3.3 |
 
 **Ergebnis:** Der I2C-Weg, den fwupd bei Dell-Docks nutzt, ist am 40A9 wahrscheinlich nicht vorhanden. Es bleibt DisplayPort-AUX, siehe `linux-dp-hub/`.
