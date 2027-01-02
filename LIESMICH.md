@@ -22,7 +22,7 @@ Das Repository dokumentiert die vollständige Chip-Karte, das Protokoll jedes Ch
 
 ## 1. Hintergrund — warum es das gibt
 
-Lenovo verteilt `usbcdkfw3704_2.exe` (Firmware-Paket **3.7.04**, die letzte öffentliche Version für dieses Dock). Es entpackt sich in mehrere Einzel-Updater — `FWUpdate0099.exe` (Audio), `ccg4_dock_fw_update.exe` (Bridge, USB-Hubs und USB-PD) und `VmmUpdater.exe` (Display-Hub) — die alle Windows und Höherrechtung wollen.
+Lenovo verteilt `usbcdkfw3704_2.exe` (Firmware-Paket **3.7.04**, die letzte öffentliche Version für dieses Dock). Es entpackt sich in mehrere Einzel-Updater — `FWUpdate0099.exe` (Audio), `ccg4_dock_fw_update.exe` (Bridge, USB-Hubs und USB-PD) und `VmmUpdater.exe` (Display-Hub) — alles Windows-Programme. Die Updater selbst verlangen keine Höherrechtung (im Manifest steht `asInvoker`), Helfer im selben Paket aber schon (`requireAdministrator`), und wo eine Richtlinie `.exe`-Dateien sperrt, startet keines davon.
 
 In einer abgeriegelten Flotte ist dieser Weg zu. Die einzige Hardware, über die der Anwender sicher bestimmt, ist das Handy in seiner Tasche. Die Frage, die dieses Projekt beantwortet, ist: **Lässt sich das Dock von diesem Handy aktualisieren, mit den Werkzeugen, die ein normaler Benutzer tatsächlich ausführen darf?**
 
@@ -95,6 +95,10 @@ Lenovo beschreibt ihn über den DisplayPort-AUX-Kanal, den weder Android noch de
 **Ergebnis, gemessen an zwei echten 40A9 mit App 0.3.3: an beiden negativ.** `0x39` lehnte jede Anfrage ab, auf beiden I2C-Ports, in allen acht Kombinationen der Leitungen 7, 10 und 11 und mit beiden Übertragungsarten, während das bekannte EEPROM auf `0x51` jedes Mal antwortete. Ein Lese-Scan von `0x08` bis `0x77` fand nur bekannte Chips. Der Weg, den fwupd bei Dell-Docks nutzt, ist an diesem Modell also wahrscheinlich nicht vorhanden. Es bleibt DisplayPort-AUX (siehe `linux-dp-hub/`).
 
 Grenzen dieses Ergebnisses: zwei Docks und ein Handy; der Monitor zeigte während der Suche kein Bild, ein schlafender Hub ist also nicht ausgeschlossen; das Dock lehnt die Leitungen 5 und 6 ab; Chips, die reines Lesen verweigern, bleiben auf anderen Adressen unsichtbar. Suchläufe mit Versionen bis 0.3.2 sind ungültig, weil die App nach einem Fehler die USB-Pakete nur auf der Handyseite neu zählte.
+
+**Dasselbe Bild unter Windows.** An einem Intel-ThinkPad mit Standardrechten listet Windows das Dock vollständig über USB auf: fünf Hub-Geräte (`17ef:101f`, `1020`, `1021`, `1025`, `1026`), Ethernet (`17ef:3062`), Audio (`17ef:3063`) und das Billboard-/Bridge-Gerät (`17ef:3060`). Kein Eintrag gehört zum Display-Hub. Das ist zu erwarten, denn er ist kein eigenes USB-Gerät. Ein Werkzeug, das nur USB spricht (WebUSB, PowerShell), wäre also auf dieselbe Bridge angewiesen wie das Handy, und dort blieb `0x39` stumm. Das war nur eine Bestandsaufnahme: ein Notebook, Dock im Normalbetrieb, kein Gerät geöffnet, nichts gesendet.
+
+**Es bleibt DisplayPort-AUX über den Grafiktreiber.** Lenovos `VmmUpdater.exe` enthält Aufrufe an die Treiberschnittstellen von Intel, AMD und NVIDIA (`Igfxext`, `ADL_Display_NativeAUXChannel_Access`, NVAPI); einen Hinweis auf einen eigenen Kernel-Treiber haben wir nicht gefunden. Wo eine Richtlinie `.exe`-Dateien sperrt, läuft das Programm nicht. Ob Standardrechte für den AUX-Zugriff reichen, wo es laufen darf, ist ungeprüft. An einem verwalteten Rechner ist der richtige Weg, dass die IT Lenovos Paket ausführt; dieses Projekt bietet nichts, um solche Vorgaben zu umgehen.
 
 Zwei Dinge lassen sich vorher nicht beurteilen: ob das **Löschen des Chips** an diesem Hub funktioniert und ob er **mit der neuen Firmware startet**. Beides zeigt sich erst, wenn es passiert. Alles steht in einer Protokolldatei, die einen Neustart der App übersteht.
 

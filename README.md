@@ -22,7 +22,7 @@ The repository documents the complete chip map, the wire protocol of each chip, 
 
 ## 1. Background — why this exists
 
-Lenovo distributes `usbcdkfw3704_2.exe` (firmware package **3.7.04**, the last public release for this dock). It unpacks to a handful of per-chip updaters — `FWUpdate0099.exe` (audio), `ccg4_dock_fw_update.exe` (bridge, USB hubs and USB-PD) and `VmmUpdater.exe` (display hub) — each of which wants Windows and elevation.
+Lenovo distributes `usbcdkfw3704_2.exe` (firmware package **3.7.04**, the last public release for this dock). It unpacks to a handful of per-chip updaters — `FWUpdate0099.exe` (audio), `ccg4_dock_fw_update.exe` (bridge, USB hubs and USB-PD) and `VmmUpdater.exe` (display hub) — all of them Windows programs. The updaters themselves do not ask for elevation (their manifests say `asInvoker`), but helpers in the same package do (`requireAdministrator`), and where policy blocks `.exe` files none of them starts.
 
 In a locked-down fleet that path is closed. The only hardware the operator reliably controls is the phone in their pocket. The question this project answers is: **can the dock be updated from that phone, with the tools a standard user is actually allowed to run?**
 
@@ -95,6 +95,10 @@ Lenovo updates it over the DisplayPort AUX channel, which neither Android nor th
 **Result, measured on two real 40A9 docks with app 0.3.3: negative on both.** `0x39` refused every request on both I2C ports, in all eight combinations of lines 7, 10 and 11 and with both transfer styles, while the known EEPROM at `0x51` answered every time. A read scan of `0x08`-`0x77` found only chips we already knew. So the route fwupd uses on Dell docks probably does not exist on this model, and DisplayPort AUX remains (see `linux-dp-hub/`).
 
 Limits of this result: two docks and one phone; the monitor showed no picture during the search, so a sleeping hub is not ruled out; the dock refuses lines 5 and 6; chips that refuse plain reads stay invisible at other addresses. Searches by versions up to 0.3.2 are invalid, because on Android a pipe reset restarted the USB packet toggles on the phone only and the bridge dropped later packets as repeats.
+
+**The same picture from Windows.** On an Intel ThinkPad with standard user rights, Windows lists the dock completely over USB: five hub devices (`17ef:101f`, `1020`, `1021`, `1025`, `1026`), Ethernet (`17ef:3062`), audio (`17ef:3063`) and the billboard/bridge device (`17ef:3060`). No entry belongs to the display hub. That is expected, since it is not a USB device of its own, and it means that a tool which only talks USB (WebUSB, PowerShell) would depend on the same bridge as the phone, where `0x39` stayed silent. This was an inventory only: one notebook, dock in normal mode, no attempt to open a device or send anything.
+
+**What is left is DisplayPort AUX through the graphics driver.** Lenovo's `VmmUpdater.exe` contains calls into the Intel, AMD and NVIDIA driver interfaces (`Igfxext`, `ADL_Display_NativeAUXChannel_Access`, NVAPI); we found no sign of a kernel driver of its own. Where policy blocks `.exe` files it cannot run. Whether standard rights would be enough for AUX access on a machine that may run it is untested. On a managed computer the proper way is to have IT run Lenovo's package; this project offers nothing to get around such a policy.
 
 Two things cannot be judged beforehand: whether the **chip erase** works on this hub, and whether it **boots the new firmware**. Both show only when they happen. Everything goes into one log file that survives an app restart.
 

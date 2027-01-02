@@ -59,8 +59,16 @@ Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nich
 | Auf 0x39 antwortet niemand, mit keiner Kombination der Leitungen 7, 10 und 11 | zwei echte 40A9, App 0.3.3: NAK `a5 04 00` auf beiden Ports, mit und ohne Stop, während das EEPROM 0x51 jedes Mal antwortete | gemessen |
 | Kein unbekannter Chip auf 0x08 bis 0x77 antwortet auf einen Lesezugriff | dieselben Docks: Port 0 `0x08`, `0x51`, `0x59`, Port 1 `0x51`. `0x08` (CCG4) antwortet auf reines Lesen nicht immer, sein Fehlen mit gesetzten Leitungen sagt also nichts | gemessen |
 | Einschränkungen | zwei Docks, ein Handy, kein Bild am Monitor während der Suche, Leitungen 5 und 6 nicht setzbar. Chips, die reines Lesen ablehnen, bleiben auf anderen Adressen als 0x39 unsichtbar | |
+| Der Display-Hub ist auch unter Windows kein USB-Gerät | ein Intel-ThinkPad mit Standardrechten, Dock im Normalbetrieb: Hubs `17ef:101f`, `1020`, `1021`, `1025`, `1026`, Ethernet `3062`, Audio `3063`, Billboard/Bridge `3060`, sonst nichts vom Dock | gemessen, nur Geräteliste |
+| Lenovos `VmmUpdater.exe` nutzt AUX über die Grafiktreiber | Zeichenketten in der Datei: `Igfxext` (Intel), `ADL_Display_NativeAUXChannel_Access` (AMD), `nvapi_QueryInterface` (NVIDIA); Manifest `asInvoker`; kein eigener Kernel-Treiber gefunden | belegt für die Datei, nicht ausgeführt |
 | Ältere Suchläufe (App 0.3.1 und 0.3.2) | Nach jedem Zurücksetzen zählten Handy und Bridge ihre USB-Pakete verschieden (DATA0/DATA1), die Bridge verwarf Pakete als Wiederholung | ungültig, behoben in 0.3.3 |
 
-**Ergebnis:** Der I2C-Weg, den fwupd bei Dell-Docks nutzt, ist am 40A9 wahrscheinlich nicht vorhanden. Es bleibt DisplayPort-AUX, siehe `linux-dp-hub/`.
+**Ergebnis:** Der I2C-Weg, den fwupd bei Dell-Docks nutzt, ist am 40A9 wahrscheinlich nicht vorhanden. Es bleibt DisplayPort-AUX, siehe `linux-dp-hub/`. Ein Werkzeug, das unter Windows nur USB spricht, hätte dieselbe stumme Adresse vor sich.
+
+Geräteliste zum Nachmessen, liest nur (`InstanceId` kann Seriennummern enthalten, vor dem Weitergeben kürzen):
+
+```powershell
+Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'VID_(17EF|04B4)' } | Format-List Status, Class, FriendlyName, InstanceId
+```
 
 Ablauf, falls doch ein Hub antwortet: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, gibt die App das Schreiben frei: Sicherung ablegen, 32 Bytes hinter der Firmware zur Probe schreiben (`0xFF80` aufwärts, nur wo leer), ganzen Chip löschen (Befehl `0x14`, Länge 2, `FF FF`), 5 s warten, in 32-Byte-Blöcken schreiben, Prüfsumme und Inhalt vergleichen. Bisher nur gegen einen simulierten Hub erprobt.
