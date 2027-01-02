@@ -48,7 +48,7 @@ Für Audio und Bridge haben Skripte auf dem Handy das an echten Docks schon gesc
 | Billboard / I2C-Bridge | Cypress **CY7C65210** | `0.1.0.23` | `17ef:3060` HID -> Wartung `04b4:5218` -> Boot-Loader `04b4:00fa` |
 | USB-Hubs (x2) | Cypress **HX3** | `1.14.7.183` | I2C hinter der Bridge, EEPROM auf `0x51` an Port 0 und 1 |
 | USB Power Delivery | Cypress/Infineon **CCG4** | `1.3.40` | I2C (HPI) hinter der Bridge, `0x08` an Port 0 |
-| Display-Hub (MST) | Synaptics **VMM2322** "Leaf" | `3.13.005` | DisplayPort-AUX (Lenovos Weg); möglicherweise auch I2C auf `0x39`, am 40A9 unbestätigt |
+| Display-Hub (MST) | Synaptics **VMM2322** "Leaf" | `3.13.005` | DisplayPort-AUX (Lenovos Weg). Über I2C auf `0x39` keine Antwort, siehe 3.6 |
 
 ---
 
@@ -90,7 +90,11 @@ I2C über die Bridge nutzt Vendor-Out `0xC6` (Schreiben) / `0xC7` (Lesen), `wVal
 
 ### 3.6 Display-Hub — Synaptics VMM2322 "Leaf" **[fwupd]/[abgeleitet]**
 
-Lenovo beschreibt ihn über den DisplayPort-AUX-Kanal, den weder Android noch der Browser freigibt. Wir rekonstruieren einen **zweiten Weg über I2C auf Adresse `0x39`** (8 Bit: `0x72`) — den Vorgabewert in Lenovos `VmmUpdater.exe` und in fwupd — mit dem Briefkasten-Protokoll aus fwupds `dell-dock` (Panamera/WD19) und `synaptics-mst`: Briefkasten bei `0x200110`, Auslöser `0x2000FC`, Daten `0x200120`, Board-Kennung `0x0213`. Lenovos `ccg4_dock_fw_update.exe -g` hebt die GPIO-Leitungen 7, 5, 10, 6, 11 (Vendor-Out `0xDB`) vor der DisplayPort-Erkennung; wir tun dasselbe, wenn der Hub schweigt. **Am 40A9 ist das unbestätigt**, der Hub hat nur einen Firmware-Platz (kein Rückfall). Darum entscheidet die App offline auf dem Handy, ob sie das Schreiben überhaupt anbietet. Der Knopf erscheint nur, wenn der Hub antwortet, seine Board-Kennung `0x0213` ist, zwei vollständige Lesedurchgänge gleich sind, die Prüfsummen des Hubs für den ganzen Flash *und* für einen Teilbereich stimmen (das zeigt, dass Offset und Länge so gemeint sind, wie wir denken), der Inhalt eine gültige 40A9-Firmware älter als `3.13.005` ist, Lenovos Datei zu ihrer SHA-256 passt und die Sicherung gespeichert ist. Nach dem Knopfdruck wiederholt die App die Erkennung, schreibt zur Probe 32 Bytes in den unbenutzten Rest hinter der Firmware und löscht, schreibt und liest erst dann zurück. Scheitert das, schreibt sie die Sicherung zurück. Ein abgebrochenes Schreiben lässt sich mit der Sicherung in der App fortsetzen.
+Lenovo beschreibt ihn über den DisplayPort-AUX-Kanal, den weder Android noch der Browser freigibt. Wir rekonstruieren einen **zweiten Weg über I2C auf Adresse `0x39`** (8 Bit: `0x72`) — den Vorgabewert in Lenovos `VmmUpdater.exe` und in fwupd — mit dem Briefkasten-Protokoll aus fwupds `dell-dock` (Panamera/WD19) und `synaptics-mst`: Briefkasten bei `0x200110`, Auslöser `0x2000FC`, Daten `0x200120`, Board-Kennung `0x0213`. Lenovos `ccg4_dock_fw_update.exe -g` hebt die GPIO-Leitungen 7, 5, 10, 6, 11 (Vendor-Out `0xDB`) vor der DisplayPort-Erkennung; wir tun dasselbe, wenn der Hub schweigt. **Am gemessenen 40A9 antwortet dort niemand** (Ergebnis unten). Der Hub hat nur einen Firmware-Platz (kein Rückfall). Darum entscheidet die App offline auf dem Handy, ob sie das Schreiben überhaupt anbietet. Der Knopf erscheint nur, wenn der Hub antwortet, seine Board-Kennung `0x0213` ist, zwei vollständige Lesedurchgänge gleich sind, die Prüfsummen des Hubs für den ganzen Flash *und* für einen Teilbereich stimmen (das zeigt, dass Offset und Länge so gemeint sind, wie wir denken), der Inhalt eine gültige 40A9-Firmware älter als `3.13.005` ist, Lenovos Datei zu ihrer SHA-256 passt und die Sicherung gespeichert ist. Nach dem Knopfdruck wiederholt die App die Erkennung, schreibt zur Probe 32 Bytes in den unbenutzten Rest hinter der Firmware und löscht, schreibt und liest erst dann zurück. Scheitert das, schreibt sie die Sicherung zurück. Ein abgebrochenes Schreiben lässt sich mit der Sicherung in der App fortsetzen.
+
+**Ergebnis, gemessen an einem echten 40A9 mit App 0.3.3: negativ.** `0x39` lehnte jede Anfrage ab, auf beiden I2C-Ports, in allen acht Kombinationen der Leitungen 7, 10 und 11 und mit beiden Übertragungsarten, während das bekannte EEPROM auf `0x51` jedes Mal antwortete. Ein Lese-Scan von `0x08` bis `0x77` fand nur bekannte Chips. Der Weg, den fwupd bei Dell-Docks nutzt, ist an diesem Dock also sehr wahrscheinlich nicht vorhanden. Es bleibt DisplayPort-AUX (siehe `linux-dp-hub/`).
+
+Grenzen dieses Ergebnisses: ein Dock und ein Handy; der Monitor zeigte während der Suche kein Bild, ein schlafender Hub ist also nicht ausgeschlossen; das Dock lehnt die Leitungen 5 und 6 ab; Chips, die reines Lesen verweigern, bleiben auf anderen Adressen unsichtbar. Suchläufe mit Versionen bis 0.3.2 sind ungültig, weil die App nach einem Fehler die USB-Pakete nur auf der Handyseite neu zählte.
 
 Zwei Dinge lassen sich vorher nicht beurteilen: ob das **Löschen des Chips** an diesem Hub funktioniert und ob er **mit der neuen Firmware startet**. Beides zeigt sich erst, wenn es passiert. Alles steht in einer Protokolldatei, die einen Neustart der App übersteht.
 
@@ -108,7 +112,7 @@ Alle Register im Detail stehen in **[docs/PROTOKOLL.md](docs/PROTOKOLL.md)**.
 | Bridge CY7C65210 | echte Docks | ein echtes Dock | **[gemessen]** |
 | USB-Hubs HX3 x2 | echte Docks | nur simuliert | **[abgeleitet]**, noch nicht auf Hardware |
 | USB-PD CCG4 | echte Docks | nur simuliert | **[abgeleitet]**, noch nicht auf Hardware |
-| Display-Hub VMM2322 | simuliert | simuliert, nur nach bestandenen Prüfungen freigegeben | **[abgeleitet]**, I2C-Weg am 40A9 unbestätigt |
+| Display-Hub VMM2322 | keine Antwort über I2C | über I2C bisher nicht möglich | **[gemessen]** an einem 40A9, negativ, siehe 3.6 |
 
 Die **App spiegelt diese Tabelle**: Nur simuliert erprobte Schreibwege sind abgewählt und gekennzeichnet, und der Display-Hub hat einen eigenen Knopf, der erst erscheint, wenn alle Prüfungen aus Abschnitt 3.6 bestanden sind. Keine dieser Grenzen verschwindet hinter Werbesprache.
 
@@ -151,7 +155,7 @@ Ehrliche Abrechnung, weil "neu" schnell zu viel behauptet:
 - **Vermutlich neu, noch unbestätigt:** **alles zusammen am 40A9 Gen 1, über USB-OTG von einem Android-Handy ohne Root, ohne Terminal und ohne Höherrechtung.** Wir haben weder in `fwupd`, noch als Handy-App, noch in veröffentlichter Forschung etwas gefunden, das genau dieses Dock über genau diesen Transportweg abdeckt. `fwupd` selbst [läuft seit Oktober 2026 auf Android](https://phoronix.com/news/Fwupd-To-Android-Integration); mit diesem Dock haben wir es nicht ausprobiert, und für den Display-Hub des 40A9 fehlt dort ein Eintrag.
 - **Konkret nützlicher Befund:** die zwei "Erfolg-als-Fehler"-Bugs im Feldskript (Abschnitt 4.2) und die zusammengeführte, byte-genaue Chip-Karte samt Update-Reihenfolge für den 40A9 an einem Ort.
 
-Die ehrliche Ein-Zeilen-Fassung: *Die Bausteine waren bekannt; wir haben niemanden gefunden, der sie zu einem Updater ohne Terminal, nur mit dem Handy, für dieses Dock zusammengesetzt hat, und der Hub-Weg sowie die Schreibwege für Hub und PD warten noch auf echte Hardware.*
+Die ehrliche Ein-Zeilen-Fassung: *Die Bausteine waren bekannt; wir haben niemanden gefunden, der sie zu einem Updater ohne Terminal, nur mit dem Handy, für dieses Dock zusammengesetzt hat. Der Display-Hub antwortete an dem einen gemessenen Dock nicht, und die Schreibwege für USB-Hubs und USB-PD warten noch auf echte Hardware.*
 
 ---
 

@@ -46,7 +46,7 @@ Ablauf: Metadatenzeile des nicht laufenden Platzes leeren, alle Zeilen schreiben
 
 Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nicht freigeben. Die App versucht stattdessen I2C an 0x39 und gibt das Schreiben nur frei, wenn alle Prüfungen stimmen (README 3.6). Siehe `linux-dp-hub/`.
 
-**Zweiter Weg über I2C, am 40A9 noch nicht bestätigt** (`web/js/dphub.js`):
+**Zweiter Weg über I2C, am gemessenen 40A9 ohne Antwort** (`web/js/dphub.js`):
 
 | Baustein | Herkunft | Sicherheit |
 |---|---|---|
@@ -56,9 +56,11 @@ Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nich
 | Briefkasten ab `0x200110`, Auslöser `0x2000FC` | fwupd, Familie Panamera | für Leaf abgeleitet |
 | Leitungen 7, 5, 10, 6, 11 über `0xDB` | Disassemblierung von `ccg4_dock_fw_update.exe -g` | belegt |
 | Das 40A9 nimmt davon 7, 10 und 11 an, 5 und 6 nicht | echtes 40A9. Lenovos Programm ignoriert abgelehnte Leitungen | gemessen |
-| Ohne gesetzte Leitungen antwortet auf 0x39 niemand | echtes 40A9, NAK `a5 04 00` auf beiden Ports | gemessen |
-| Suche mit gesetzten Leitungen | App 0.3.1 und 0.3.2 | ungültig. Nach jedem Zurücksetzen zählten Handy und Bridge ihre USB-Pakete verschieden (DATA0/DATA1), die Bridge verwarf Pakete als Wiederholung. Ein Modell davon ergibt genau das gemessene Muster. Behoben in 0.3.3, Messung steht aus |
-| Ein einzelnes gesendetes Byte bestätigt die Bridge für jede Adresse | echtes 40A9, breite Suche von 0.3.1 | gemessen, aber mit demselben USB-Fehler, also unsicher. Seit 0.3.2 sucht die App nur lesend und prüft sich am EEPROM 0x51 |
-| Hub hängt an einem der beiden I2C-Ports | | offen. Ein früherer Scan bekam auf `0x39` keine Antwort, die Leitungen waren dabei vermutlich nicht gesetzt |
+| Auf 0x39 antwortet niemand, mit keiner Kombination der Leitungen 7, 10 und 11 | ein echtes 40A9, App 0.3.3: NAK `a5 04 00` auf beiden Ports, mit und ohne Stop, während das EEPROM 0x51 jedes Mal antwortete | gemessen |
+| Kein unbekannter Chip auf 0x08 bis 0x77 antwortet auf einen Lesezugriff | dasselbe Dock: Port 0 `0x08`, `0x51`, `0x59`, Port 1 `0x51`. `0x08` (CCG4) antwortet auf reines Lesen nicht immer, sein Fehlen mit gesetzten Leitungen sagt also nichts | gemessen |
+| Einschränkungen | ein Dock, ein Handy, kein Bild am Monitor während der Suche, Leitungen 5 und 6 nicht setzbar. Chips, die reines Lesen ablehnen, bleiben auf anderen Adressen als 0x39 unsichtbar | |
+| Ältere Suchläufe (App 0.3.1 und 0.3.2) | Nach jedem Zurücksetzen zählten Handy und Bridge ihre USB-Pakete verschieden (DATA0/DATA1), die Bridge verwarf Pakete als Wiederholung | ungültig, behoben in 0.3.3 |
 
-Ablauf: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, gibt die App das Schreiben frei: Sicherung ablegen, 32 Bytes hinter der Firmware zur Probe schreiben (`0xFF80` aufwärts, nur wo leer), ganzen Chip löschen (Befehl `0x14`, Länge 2, `FF FF`), 5 s warten, in 32-Byte-Blöcken schreiben, Prüfsumme und Inhalt vergleichen. Bisher nur gegen einen simulierten Hub erprobt.
+**Ergebnis:** Der I2C-Weg, den fwupd bei Dell-Docks nutzt, ist am 40A9 sehr wahrscheinlich nicht vorhanden. Es bleibt DisplayPort-AUX, siehe `linux-dp-hub/`.
+
+Ablauf, falls doch ein Hub antwortet: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, gibt die App das Schreiben frei: Sicherung ablegen, 32 Bytes hinter der Firmware zur Probe schreiben (`0xFF80` aufwärts, nur wo leer), ganzen Chip löschen (Befehl `0x14`, Länge 2, `FF FF`), 5 s warten, in 32-Byte-Blöcken schreiben, Prüfsumme und Inhalt vergleichen. Bisher nur gegen einen simulierten Hub erprobt.
