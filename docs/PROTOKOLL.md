@@ -55,7 +55,7 @@ Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nich
 | Register `0x200114` gibt es in der Familie Leaf | Lenovos `VmmUpdater.exe` unterscheidet damit Leaf von Tesla | belegt |
 | Briefkasten ab `0x200110`, Auslöser `0x2000FC` | fwupd, Familie Panamera | für Leaf abgeleitet |
 | Leitungen 7, 5, 10, 6, 11 über `0xDB` | Disassemblierung von `ccg4_dock_fw_update.exe -g` | belegt |
-| Nicht jede dieser Leitungen muss es geben | Lenovos Programm ignoriert abgelehnte Leitungen; ein echtes 40A9 lehnte in zwei Läufen mindestens die erste ab (App 0.3.0 brach daran ab, seit 0.3.1 macht sie weiter) | belegt |
+| Nicht jede dieser Leitungen muss es geben | Lenovos Programm ignoriert abgelehnte Leitungen; ein echtes 40A9 lehnte in zwei Läufen mindestens eine ab (App 0.3.0 brach daran ab, seit 0.3.1 macht sie weiter) | belegt |
 | Ohne gesetzte Leitungen antwortet auf 0x39 niemand | echtes 40A9, NAK `a5 04 00` auf beiden Ports | gemessen |
 | Hub hängt an einem der beiden I2C-Ports | | offen. Ein früherer Scan bekam auf `0x39` keine Antwort, die Leitungen waren dabei vermutlich nicht gesetzt |
 
