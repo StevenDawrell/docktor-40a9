@@ -26,7 +26,7 @@ Lenovo distributes `usbcdkfw3704_2.exe` (firmware package **3.7.04**, the last p
 
 In a locked-down fleet that path is closed. The only hardware the operator reliably controls is the phone in their pocket. The question this project answers is: **can the dock be updated from that phone, with the tools a standard user is actually allowed to run?**
 
-For audio and bridge, scripts on a phone have already done it on real docks. For the rest the code exists and passes against a simulator. **The app itself has not yet run on a real dock.** This document is written so a competent engineer could reconstruct the result without access to the original chat logs or scripts.
+For audio and bridge, scripts on a phone have already done it on real docks. For the rest the code exists and passes against a simulator. **The app itself has so far only read on real docks (two 40A9, versions of all chips except the display hub); it has not written to one yet.** This document is written so a competent engineer could reconstruct the result without access to the original chat logs or scripts.
 
 ---
 

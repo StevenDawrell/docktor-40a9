@@ -26,7 +26,7 @@ Lenovo verteilt `usbcdkfw3704_2.exe` (Firmware-Paket **3.7.04**, die letzte öff
 
 In einer abgeriegelten Flotte ist dieser Weg zu. Die einzige Hardware, über die der Anwender sicher bestimmt, ist das Handy in seiner Tasche. Die Frage, die dieses Projekt beantwortet, ist: **Lässt sich das Dock von diesem Handy aktualisieren, mit den Werkzeugen, die ein normaler Benutzer tatsächlich ausführen darf?**
 
-Für Audio und Bridge haben Skripte auf dem Handy das an echten Docks schon geschafft. Für den Rest gibt es Code, der gegen einen Simulator besteht. **Die App selbst lief noch an keinem echten Dock.** Dieses Dokument ist so geschrieben, dass eine fachkundige Person das Ergebnis ohne die ursprünglichen Chat-Protokolle oder Skripte nachbauen könnte.
+Für Audio und Bridge haben Skripte auf dem Handy das an echten Docks schon geschafft. Für den Rest gibt es Code, der gegen einen Simulator besteht. **Die App selbst hat an echten Docks bisher nur gelesen (zwei 40A9, Versionen aller Chips außer dem Display-Hub), aber noch nichts geschrieben.** Dieses Dokument ist so geschrieben, dass eine fachkundige Person das Ergebnis ohne die ursprünglichen Chat-Protokolle oder Skripte nachbauen könnte.
 
 ---
 
