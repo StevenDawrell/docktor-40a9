@@ -123,8 +123,9 @@ export async function i2c(d) {
   };
   const wv = (n, addr, flag) => (addr & 127 | n << 7) << 8 | flag;
   // Same order as in the field script that worked: pipes, both resets, leftover notes.
+  const trouble = new Set();
   const recover = async (n) => {
-    try { await d.clear(n); } catch { /* the reset alone may do */ }
+    try { await d.clear(n); } catch (e) { trouble.add(`Port ${n}: ${e.message}`); /* the reset alone may do */ }
     for (const mode of [0, 1]) try { await d.vendorOut(0xc9, n << 15 | mode, 0); } catch { /* gone or not supported */ }
     for (let i = 0; i < 4; i++) try { await d.bulkIn(ep[n].note, 3, 60); } catch { break; }
   };
@@ -147,10 +148,10 @@ export async function i2c(d) {
     if (!refused && await step('Lesebefehl', () => d.vendorOut(0xc7, wv(n, addr, 3), len))) await step('Antwort', () => d.bulkIn(ep[n].in, len, 1500));
     if (!refused) { await step('Meldung', () => d.bulkIn(ep[n].note, 3, 500)); await state(); }
     await recover(n);
-    return out.join(', ');
+    return { text: out.join(', '), refused };
   };
   return {
-    trace,
+    trace, trouble,
     write: (n, addr, data, stop = true) => guard(n, async () => {
       await d.vendorOut(0xc6, wv(n, addr, stop ? 1 : 0), data.length);
       await d.bulkOut(ep[n].out, Uint8Array.from(data));

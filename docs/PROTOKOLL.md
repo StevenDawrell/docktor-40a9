@@ -57,8 +57,8 @@ Lenovo beschreibt ihn über DisplayPort-AUX, das Android, WebUSB und WebHID nich
 | Leitungen 7, 5, 10, 6, 11 über `0xDB` | Disassemblierung von `ccg4_dock_fw_update.exe -g` | belegt |
 | Das 40A9 nimmt davon 7, 10 und 11 an, 5 und 6 nicht | echtes 40A9. Lenovos Programm ignoriert abgelehnte Leitungen | gemessen |
 | Ohne gesetzte Leitungen antwortet auf 0x39 niemand | echtes 40A9, NAK `a5 04 00` auf beiden Ports | gemessen |
-| Mit gesetzten Leitungen: Port 1 unverändert NAK, Port 0 stattdessen ein USB-Fehler ohne NAK | echtes 40A9, App 0.3.1 | gemessen, Bedeutung offen: Der Hub könnte sich melden oder der Port blockiert sein. 0.3.2 protokolliert jeden Schritt |
-| Ein einzelnes gesendetes Byte bestätigt die Bridge für jede Adresse | echtes 40A9, breite Suche von 0.3.1 | gemessen. Deren Trefferliste ist wertlos, seit 0.3.2 sucht die App nur lesend und prüft sich am EEPROM 0x51 |
+| Suche mit gesetzten Leitungen | App 0.3.1 und 0.3.2 | ungültig. Nach jedem Zurücksetzen zählten Handy und Bridge ihre USB-Pakete verschieden (DATA0/DATA1), die Bridge verwarf Pakete als Wiederholung. Ein Modell davon ergibt genau das gemessene Muster. Behoben in 0.3.3, Messung steht aus |
+| Ein einzelnes gesendetes Byte bestätigt die Bridge für jede Adresse | echtes 40A9, breite Suche von 0.3.1 | gemessen, aber mit demselben USB-Fehler, also unsicher. Seit 0.3.2 sucht die App nur lesend und prüft sich am EEPROM 0x51 |
 | Hub hängt an einem der beiden I2C-Ports | | offen. Ein früherer Scan bekam auf `0x39` keine Antwort, die Leitungen waren dabei vermutlich nicht gesetzt |
 
 Ablauf: Hub an `0x39` suchen, notfalls mit gesetzten Leitungen. Board-Kennung `0x0213` prüfen, Flash zweimal lesen, Prüfsumme des Hubs vergleichen. Erst wenn das alles stimmt, gibt die App das Schreiben frei: Sicherung ablegen, 32 Bytes hinter der Firmware zur Probe schreiben (`0xFF80` aufwärts, nur wo leer), ganzen Chip löschen (Befehl `0x14`, Länge 2, `FF FF`), 5 s warten, in 32-Byte-Blöcken schreiben, Prüfsumme und Inhalt vergleichen. Bisher nur gegen einen simulierten Hub erprobt.

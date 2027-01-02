@@ -43,7 +43,10 @@ export class SimTransport {
     const p = { old: 0x22, newer: 0x2d }[opts.ccg4] ?? 0x28;
     this.slots = [id(p), id(p)]; this.valid = [true, true]; this.running = 2; this.rows = new Map();
     this.hpi = { buf: new Uint8Array(256), intr: 0, resp: 0, flashing: false };
-    this.devices = new Set([AUDIO, DOCK]); this.notes = [[], []]; this.dead = [0, 0]; this.writes = []; this.up = opts.up || []; this.lines = new Set(this.up); this.hubAddr = opts.dphub === 'found'; this.hub = opts.hub; this.blocks = opts.blocks; this.noLine = opts.noLine; // lines the dock refuses
+    this.devices = new Set([AUDIO, DOCK]); this.notes = [[], []]; this.dead = [0, 0]; this.writes = []; this.up = opts.up || []; this.lines = new Set(this.up); this.hubAddr = opts.dphub === 'found'; this.hub = opts.hub; this.blocks = opts.blocks;
+    // USB packet toggles per port, [phone, bridge]. halfClear: clear() restarts only the phone's side, as app 0.3.2 did.
+    this.halfClear = opts.halfClear; this.togOut = [[0, 0], [0, 0]]; this.togIn = [[0, 0], [0, 0]]; this.waiting = [false, false];
+    this.noLine = opts.noLine; // lines the dock refuses
   }
   // 1 while a line is raised that is not up by itself
   get gpio() { return [...this.lines].some((g) => !this.up.includes(g)) ? 1 : 0; }
@@ -113,7 +116,7 @@ export class SimTransport {
       const ptr = [0, 0]; let job = null, hpiReg;
       // As measured: after an unanswered read a port is dead until clear + 0xC9 for both directions.
       const notes = s.notes, dead = s.dead, there = () => job.addr === 0x51 || job.port === 0 && (job.addr === 8 || job.addr === 0x59 || (job.addr === 0x4a && s.hubAddr || job.addr === 0x39 && s.hub && !s.hub.mute?.()) && s.gpio);
-      d.clear = async (n) => { await alive('i2c'); if (dead[n]) dead[n] |= 4; };
+      d.clear = async (n) => { await alive('i2c'); for (const t of [s.togOut[n], s.togIn[n]]) { t[0] = 0; if (!s.halfClear) t[1] = 0; } if (dead[n]) dead[n] |= 4; };
       const H = s.hpi, answer = (c) => { H.resp = c; H.intr = 1; };
       const hpiRead = (reg, n) => {
         if (reg === 0) return Uint8Array.of(0x94 | s.running);
@@ -143,8 +146,9 @@ export class SimTransport {
       d.vendorOut = async (req, v, len) => {
         await alive('i2c');
         if (req === 0xdb) { if (s.noLine?.includes(v)) stall('gpio'); s.lines[len ? 'add' : 'delete'](v); return; } // wValue=gpio, wIndex=value(len arg)
-        if (req === 0xc9) { const n = v >> 15, m = v & 1; if (dead[n] & 4) { dead[n] |= 1 << m; if (dead[n] === 15) dead[n] = 0; } return; }
+        if (req === 0xc9) { const n = v >> 15, m = v & 1; s.waiting[n] = false; if (dead[n] & 4) { dead[n] |= 1 << m; if (dead[n] === 15) dead[n] = 0; } return; }
         if (req !== 0xc6 && req !== 0xc7) stall('req');
+        if (s.waiting[v >> 15]) stall('busy');
         job = { rd: req === 0xc7, port: v >> 15, addr: v >> 8 & 127, len, stop: v & 1 };
       };
       d.vendorIn = async (req, v) => { await alive('i2c'); if (req === 0xda) return s.noLine?.includes(v) ? stall('gpio') : Uint8Array.of(0, +s.lines.has(v)); if (req !== 0xc8) stall('req'); return Uint8Array.of(dead[v >> 15] ? 0x25 : 0, 0, 0); };
@@ -152,6 +156,9 @@ export class SimTransport {
         await alive('i2c');
         if (!job || job.rd || b.length !== job.len || e !== [1, 4][job.port]) stall('bulk');
         if (dead[job.port]) stall('dead port');
+        const t = s.togOut[job.port], fresh = t[0] === t[1]; t[0] ^= 1;
+        if (!fresh) { s.waiting[job.port] = true; return; } // taken for a repeat: confirmed, then dropped
+        t[1] ^= 1;
         if (!there()) { if (s.blocks && s.gpio && job.port === 0) stall('timeout'); const quiet = b.length < 2; // a real 40A9 confirms any single byte
            notes[job.port].push(quiet ? [0x80, 0, 0] : [0xa5, b.length, 0]); if (!quiet) dead[job.port] = 8; return; }
         notes[job.port].push([job.stop ? 0x80 : 0xa0, 0, 0]);
@@ -168,6 +175,7 @@ export class SimTransport {
         if (!job?.rd || len !== job.len || e !== [0x82, 0x85][job.port]) stall('bulk');
         if (dead[job.port]) stall('dead port');
         if (len > 28) stall('timeout');
+        const t = s.togIn[job.port], fresh = t[0] === t[1]; t[1] ^= 1; if (!fresh) stall('dropped as a repeat'); t[0] ^= 1;
         if (s.blocks && s.gpio && job.port === 0) stall('timeout');
         if (!there() || job.addr === 8 && hpiReg === undefined) { notes[job.port].push([0x25, len, 0]); dead[job.port] = 8; return new Uint8Array(0); }
         notes[job.port].push([0, 0, 0]);

@@ -173,6 +173,6 @@ $('demo').onclick = () => { if (busy) return; demo = !demo; $('demo').textConten
 
 const before = await store.get('log').catch(() => null);
 if (before?.length) lines = [...before, ''];
-log('Docktor 0.3.2, ' + new Date().toISOString().slice(0, 10) + ', ' + (native ? 'Android-App' : 'Browser') + ', ' + navigator.userAgent);
+log('Docktor 0.3.3, ' + new Date().toISOString().slice(0, 10) + ', ' + (native ? 'Android-App' : 'Browser') + ', ' + navigator.userAgent);
 files = await store.load().catch(() => ({}));
 home((await store.get('hub').catch(() => null))?.open ? 'Ein Display-Update wurde nicht fertig. Das Dock am Netzteil lassen, prüfen und dann den Display-Hub suchen.' : '');

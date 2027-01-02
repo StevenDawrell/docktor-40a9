@@ -119,6 +119,7 @@ export async function find(bus, wait = sleep, log = () => {}) {
  * Never for a hub without complete firmware: lowering a line might reset it.
  */
 async function examine(d, bus, lines, wait, log, progress) {
+  let sound = true; // every exchange ended in a clear refusal while the known EEPROM answered
   const sets = lines.length > 3 ? [[], ...lines.map((g) => [g]), lines] : lines.reduce((all, g) => [...all, ...all.map((s) => [...s, g])], [[]]).sort((a, b) => a.length - b.length);
   for (const [i, on] of sets.entries()) {
     progress(i / sets.length);
@@ -127,14 +128,21 @@ async function examine(d, bus, lines, wait, log, progress) {
     const name = on.length ? 'Leitung ' + on.join('+') : 'Alle Leitungen unten';
     for (const port of [0, 1]) {
       let eeprom = true;
-      try { await bus.read(port, 0x51, 1, 300); } catch { eeprom = false; }
+      // Twice: with packet toggles out of step every second read got lost.
+      for (let t = 0; t < 2; t++) try { await bus.read(port, 0x51, 1, 300); } catch { eeprom = false; }
+      sound &&= eeprom;
       log(`${name}, Port ${port}: EEPROM 0x51 ${eeprom ? 'antwortet' : 'antwortet NICHT'}`);
-      for (const stop of [true, false]) log(`${name}, Port ${port}, 0x39 ${stop ? 'mit' : 'ohne'} Stop: ${await bus.trace(port, HUB, le(BOOT), 4, stop)}`);
+      for (const stop of [true, false]) {
+        const r = await bus.trace(port, HUB, le(BOOT), 4, stop); sound &&= r.refused;
+        log(`${name}, Port ${port}, 0x39 ${stop ? 'mit' : 'ohne'} Stop: ${r.text}`);
+      }
     }
     const hit = await find(bus, wait);
-    if (hit) { log(`Display-Hub antwortet mit ${name}`); return hit; }
+    if (hit) { log(`Display-Hub antwortet mit ${name}`); return { hit }; }
   }
-  return null;
+  if (bus.trouble.size) log('Zurücksetzen der USB-Kanäle fehlgeschlagen: ' + [...bus.trouble].join('; '));
+  log('Ergebnis der Untersuchung: ' + (sound ? 'EINDEUTIG, 0x39 lehnt in jeder Kombination ab, während das EEPROM 0x51 antwortet' : 'NICHT eindeutig, mindestens eine Messung war gestört'));
+  return { hit: null, sound };
 }
 
 /** Version as stored in the image: behind the DisplayPort ID "90 CC 24 SYNA". */
@@ -283,11 +291,12 @@ export async function diagnose(d, bus, { log = () => {}, progress = () => {}, us
   const say = (r) => log('Display-Hub: ' + (r ? `Antwort auf Port ${r.hub.port}, Adresse 0x39, Status ${Array.from(r.boot, (x) => x.toString(16).padStart(2, '0')).join(' ')}` : 'keine Antwort auf 0x39'));
   log('Suche, ohne Leitungen zu ändern');
   const before = await linesUp(d);
-  let lines = null, hit = await find(bus, wait, log); say(hit);
+  let lines = null, sound = false, hit = await find(bus, wait, log); say(hit);
   try {
     if (!hit) { lines = await setLines(d, true, log); await wait(5000); log('Suche mit gesetzten Leitungen, wie bei Lenovos Display-Update'); hit = await find(bus, wait, log); say(hit); }
     if (!hit && !lines.length) return { state: 'offsite', why: 'Das Dock hat keine der Leitungen für den Display-Hub angenommen. Ohne sie antwortet er nicht.' };
-    if (!hit && bus.trace && !hold()) { log(`Genaue Untersuchung, Leitungen einzeln und zusammen. Von selbst oben: ${before.join(', ') || 'keine'}`); hit = await examine(d, bus, lines, wait, log, progress); if (hit) say(hit); }
+    if (!hit && bus.trace && !hold()) { log(`Genaue Untersuchung, Leitungen einzeln und zusammen. Von selbst oben: ${before.join(', ') || 'keine'}`); ({ hit, sound } = await examine(d, bus, lines, wait, log, progress)); if (hit) say(hit); }
+    if (!hit && sound) return { state: 'offsite', why: 'Alle Messungen waren sauber, und auf der Adresse des Display-Hubs antwortet niemand. Über USB ist er so nicht erreichbar.' };
     if (!hit) return { state: 'offsite', why: 'Der Display-Hub hat über USB nicht verwertbar geantwortet. Ein Monitor muss ein Bild zeigen: Fragt Android nach „Display spiegeln“, stimme zu.' };
     const r = await inspect(hit.hub, progress, log, goal);
     if (use) await use(hit.hub, r);

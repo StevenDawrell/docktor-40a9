@@ -1,2 +1,2 @@
-{ "name": "docktor-40a9", "version": "0.3.2", "private": true, "type": "module",
+{ "name": "docktor-40a9", "version": "0.3.3", "private": true, "type": "module",
   "scripts": { "test": "node --test test/*.test.js" } }

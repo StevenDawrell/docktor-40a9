@@ -157,6 +157,15 @@ test('a silent hub with an open update is not examined: no line goes down', asyn
   const open = r.t.open.bind(r.t); let down = 0; r.t.open = async (id) => { const d = await open(id), out = d.vendorOut; d.vendorOut = (q, v, l) => { if (q === 0xdb && !l) down++; return out(q, v, l); }; return d; };
   await r.flow.searchDisplayHub(); assert.equal(r.flow.results.dphub.state, 'offsite'); assert.equal(down, 0); assert.equal(r.t.gpio, 1);
 });
+test('packet toggles: half a reset gives the scrambled field log of 0.3.2, a full one a clear verdict', async () => {
+  const run = async (o) => { const r = rig({ noLine: [5, 6], up: [10], ...o }); await r.flow.check(); await r.flow.searchDisplayHub(); return r; };
+  const a = await run({ halfClear: true });
+  assert.ok(a.log.some((x) => /^Ergebnis der Untersuchung: NICHT eindeutig/.test(x)));
+  assert.ok(a.log.some((x) => /0x39 mit Stop: Schreibbefehl ok .*Daten ok .*Meldung Fehler.*Lesebefehl Fehler/.test(x)));
+  const b = await run({});
+  assert.ok(b.log.some((x) => /^Ergebnis der Untersuchung: EINDEUTIG/.test(x))); assert.match(b.flow.results.dphub.why, /nicht erreichbar/);
+  assert.ok(b.log.some((x) => /^Bus mit gesetzten Leitungen: Port 0: 0x51/.test(x)));
+});
 test('a search that breaks off without an answer does not claim one', async () => {
   const { flow, t } = rig({}); await flow.check(); let n = 0;
   t.fault = (op) => { if (op === 'i2c' && ++n === 1) throw new Error('weg'); };

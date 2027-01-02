@@ -86,10 +86,16 @@ final class UsbBridge {
             throw new IOException("USB-Schnittstelle fehlt.");
         }
         if (op.equals("clear")) {
-            // Android has no clearHalt(). Selecting the interface setting again makes the kernel
-            // clear and resynchronise all its endpoints.
-            for (int i = 0; i < dev.getInterfaceCount(); i++)
-                if (dev.getInterface(i).getId() == a.getInt(1) && con.setInterface(dev.getInterface(i))) return "";
+            // Android has no clearHalt(). setInterface() restarts the packet toggles on the phone's side, but the
+            // bridge keeps its own: afterwards every second packet was dropped as a repeat (seen on a real dock).
+            // CLEAR_FEATURE(ENDPOINT_HALT) restarts them in the bridge, so both sides begin at DATA0 again.
+            for (int i = 0; i < dev.getInterfaceCount(); i++) {
+                UsbInterface itf = dev.getInterface(i);
+                if (itf.getId() != a.getInt(1) || !con.setInterface(itf)) continue;
+                for (int e = 0; e < itf.getEndpointCount(); e++)
+                    check(con.controlTransfer(0x02, 1, 0, itf.getEndpoint(e).getAddress(), null, 0, 1000));
+                return "";
+            }
             throw new IOException("USB-Schnittstelle ließ sich nicht zurücksetzen.");
         }
         if (op.equals("ctrlIn")) {
