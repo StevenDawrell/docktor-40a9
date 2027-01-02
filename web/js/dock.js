@@ -1,6 +1,7 @@
 // The dock's chips. Every function takes an opened device from usb.js or sim.js.
 // Register numbers: Termux field logs, fwupd (synaptics-cxaudio, ccgx) and Linux ucsi_ccg.
 import { hex, same, compare, ccgVersion, hx3Version, cyusConfigOk } from './firmware.js';
+import { setLines } from './dphub.js';
 import { sleep } from './usb.js';
 
 const chunks = (len, n) => Array.from({ length: Math.ceil(len / n) }, (_, i) => i * n);
@@ -102,8 +103,9 @@ export async function bridgeWrite(d, fw, progress, backup) {
    Measured on a real dock:
    - A read nobody answers ends empty with note 25 01 00. After that the port stays dead
      until its pipes are cleared and it gets reset command 0xC9.
-   - A write with stop to an address where nobody is still reports success. Only a read,
-     or a write without stop, tells whether a chip is there.
+   - A one-byte write with stop to an address where nobody is still reports success. Only a read,
+     a longer write (a5 xx 00) or a write without stop tells whether a chip is there.
+   - Notes: bit 0 error, bit 2 nobody answered the address; the second byte counts what was not sent.
    - 32-byte reads timed out, 16 and 28 bytes worked. */
 export async function i2c(d) {
   const ep = {};
@@ -155,17 +157,16 @@ async function retry(fn) { for (let t = 0; ; t++) try { return await fn(); } cat
    may only answer then. Writes no firmware, but the probe write and the GPIOs
    change state, so this is not read-only. A new address stays a lead: Docktor
    never writes anything else to it. */
-const DP_GPIOS = [7, 5, 10, 6, 11];
 const KNOWN = { 0x08: 'USB-PD (CCG4)', 0x51: 'USB-Hub-EEPROM (HX3)', 0x59: 'EEPROM-Kennseite (vermutet)' };
-async function setGpios(d, value) { for (const g of DP_GPIOS) await d.vendorOut(0xdb, g, value); }
-async function scanBus(bus) {
+async function scanBus(bus, progress) {
   const found = {};
   for (const port of [0, 1]) {
     for (let a = 8; a < 0x78; a++) {
+      progress((port + (a - 8) / 0x70) / 2);
       let ack = false;
       try { await bus.read(port, a, 1, 300); ack = true; } catch { /* NAK */ }
       // CCG4 NAKs plain reads until a register is set, so the hub might too. Without stop,
-      // because a write with stop reports success even where no chip is. Not for EEPROMs (0x50-0x5f).
+      // because one byte with stop reports success even where no chip is. Not for EEPROMs (0x50-0x5f).
       if (!ack && (a < 0x50 || a > 0x5f)) {
         try { await bus.write(port, a, [0], false); ack = true; } catch { /* NAK */ }
         // ends the open transfer, whatever comes back
@@ -176,18 +177,18 @@ async function scanBus(bus) {
   }
   return found;
 }
-export async function dphubScan(d, report, wait = sleep) {
+export async function dphubScan(d, report, wait = sleep, progress = () => {}) {
   const bus = await i2c(d);
-  const base = await scanBus(bus);
+  const base = await scanBus(bus, (f) => progress(f / 2));
   report('Bus ohne DP-Signal: ' + describe(base));
   let raised = {};
   try {
-    await setGpios(d, 1);
+    await setLines(d, true, report);
     await wait(5000);
-    raised = await scanBus(bus);
+    raised = await scanBus(bus, (f) => progress(0.5 + f / 2));
     report('Bus mit DP-Signal: ' + describe(raised));
   } finally {
-    try { await setGpios(d, 0); } catch { /* best effort */ }
+    await setLines(d, false, report);
   }
   const news = [];
   for (const port of [0, 1]) {

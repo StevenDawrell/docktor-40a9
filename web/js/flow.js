@@ -139,7 +139,7 @@ export class Flow {
     this.ui.step('Display-Hub suchen');
     let r;
     try { r = await this.use(BRIDGE, async (d) => diagnose(d, await D.i2c(d), { log, progress, wait: this.pause, goal: this.goal, hold: () => this.stuck })); }
-    catch (e) { r = { state: 'error', why: 'Der Display-Hub antwortet, die Abfrage brach aber ab: ' + e.message }; }
+    catch (e) { r = { state: 'error', why: (e.answered ? 'Der Display-Hub antwortet, die Abfrage brach aber ab: ' : 'Die Suche nach dem Display-Hub brach ab: ') + e.message }; }
     if (r.now) {
       let saved = true;
       try { await this.ui.backup('display-hub-sicherung.bin', r.now); } catch (e) { saved = false; log('Sicherung nicht gespeichert: ' + e.message); }
@@ -148,7 +148,8 @@ export class Flow {
     }
     if (r.state === 'offsite' && !this.stuck) { // the scan drops the lines at its end
       // Nothing answered on 0x39. Fall back to a broad scan of both buses.
-      const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log, this.pause));
+      this.ui.step('Alle I2C-Adressen absuchen, das kann einige Minuten dauern');
+      const scan = await this.use(BRIDGE, (d) => D.dphubScan(d, log, this.pause, progress));
       if (scan.news.length) { this.set('dphub', { state: 'unknown', version: scan.news.join(', '), why: 'Eine andere Adresse hat geantwortet. Update von hier nicht möglich.' }); return scan; }
     }
     this.set('dphub', r);

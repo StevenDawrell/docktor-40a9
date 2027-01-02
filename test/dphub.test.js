@@ -50,7 +50,7 @@ test('a hub that ignores the offset when summing fails the partial check', async
 });
 test('diagnose raises the lines only when needed and always drops them', async () => {
   const rig = (needLines, chip) => {
-    const lines = {}, d = { vendorOut: async (req, g, v) => { assert.equal(req, 0xdb); lines[g] = v; } };
+    const lines = {}, d = { vendorIn: async (req, g) => { assert.equal(req, 0xda); return Uint8Array.of(0, lines[g] || 0); }, vendorOut: async (req, g, v) => { assert.equal(req, 0xdb); lines[g] = v; } };
     const up = () => [5, 6, 7, 10, 11].every((g) => lines[g] === 1);
     const gate = (f) => async (...a) => { if (needLines && !up()) throw new Error('NAK'); return f.apply(chip, a); };
     return { lines, d, bus: { read: gate(chip.read), write: gate(chip.write) } };

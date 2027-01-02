@@ -27,8 +27,22 @@ const PATTERN = Uint8Array.from({ length: 32 }, (_, i) => [0x44, 0x4f, 0x43, 0x4
 /** Equal up to the test blocks. */
 export const sameFirmware = (a, b) => same(a.slice(0, SLOTS[0]), b.slice(0, SLOTS[0]));
 
-/** Lenovo's tool raises these lines before it looks for the hub and drops them afterwards. */
-export async function setLines(d, on) { for (const g of GPIOS) await d.vendorOut(0xdb, g, on ? 1 : 0); }
+/**
+ * Lenovo's tool raises these lines before it looks for the hub and drops them afterwards. It tries all five and
+ * ignores every refusal, so a dock need not have them all. A real 40A9 refused at least one. Returns those that were set.
+ */
+export async function setLines(d, on, log = () => {}) {
+  const level = async (g) => { try { const r = await d.vendorIn(0xda, g, 0, 2); return r[0] ? `Fehler ${r[0]}` : r[1]; } catch { return '?'; } };
+  const set = [], notes = [];
+  for (const g of GPIOS) {
+    const before = await level(g);
+    let ok = true;
+    try { await d.vendorOut(0xdb, g, on ? 1 : 0); set.push(g); } catch { ok = false; }
+    notes.push(`${g}: ${ok ? `${before} -> ${await level(g)}` : `abgelehnt (Pegel ${before})`}`);
+  }
+  log(`Leitungen ${on ? 'setzen' : 'zurücknehmen'}: ${notes.join(', ')}`);
+  return set;
+}
 
 export class Hub {
   constructor(bus, port, wait = sleep) { this.bus = bus; this.port = port; this.sleep = wait; }
@@ -235,15 +249,16 @@ export async function write(hub, file, now, { backup = now, secure, progress = (
 export async function diagnose(d, bus, { log = () => {}, progress = () => {}, use = null, wait = sleep, goal = GOAL, hold = () => false } = {}) {
   const say = (r) => log('Display-Hub: ' + (r ? `Antwort auf Port ${r.hub.port}, Adresse 0x39, Status ${Array.from(r.boot, (x) => x.toString(16).padStart(2, '0')).join(' ')}` : 'keine Antwort auf 0x39'));
   log('Suche, ohne Leitungen zu ändern');
-  let hit = await find(bus, wait, log); say(hit);
+  let lines = null, hit = await find(bus, wait, log); say(hit);
   try {
-    if (!hit) { await setLines(d, true); await wait(5000); log('Leitungen 5, 6, 7, 10, 11 gesetzt, wie bei Lenovos Display-Update'); hit = await find(bus, wait, log); say(hit); }
+    if (!hit) { lines = await setLines(d, true, log); await wait(5000); log('Suche mit gesetzten Leitungen, wie bei Lenovos Display-Update'); hit = await find(bus, wait, log); say(hit); }
+    if (!hit && !lines.length) return { state: 'offsite', why: 'Das Dock hat keine der Leitungen für den Display-Hub angenommen. Ohne sie antwortet er nicht.' };
     if (!hit) return { state: 'offsite', why: 'Der Display-Hub antwortet nicht über USB. Ist ein Monitor am Dock angeschlossen und an?' };
     const r = await inspect(hit.hub, progress, log, goal);
     if (use) await use(hit.hub, r);
     return r;
-  } finally {
+  } catch (e) { e.answered = !!hit; throw e; } finally {
     if (hold()) log('Leitungen bleiben gesetzt, weil das Display-Update noch offen ist');
-    else try { await setLines(d, false); } catch { /* unplugged; the power cycle resets them */ }
+    else await setLines(d, false, log); // refusals are only logged; a power cycle resets the lines anyway
   }
 }

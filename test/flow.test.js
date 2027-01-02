@@ -128,6 +128,19 @@ test('display-hub search finds a hub that only answers with the lines up', async
   assert.ok(same(backups['display-hub-sicherung.bin'], hub.flash));
   assert.equal((await flow.check()).ccg4.state, 'ok'); // the other chips still answer afterwards
 });
+test('display-hub search goes on when the dock refuses some lines, as a real 40A9 did', async () => {
+  const hub = new Chip(fullImage(image([3, 12, 5]))), a = rig({ hub, noLine: [7, 5] });
+  await a.flow.check(); assert.equal((await a.flow.searchDisplayHub()).version, '3.12.005'); assert.equal(a.t.gpio, 0);
+  assert.ok(a.log.some((x) => /7: abgelehnt.*10: 0 -> 1/.test(x)));
+  const b = rig({ noLine: [7, 5, 10, 6, 11] }); await b.flow.check(); await b.flow.searchDisplayHub();
+  assert.equal(b.flow.results.dphub.state, 'offsite'); assert.match(b.flow.results.dphub.why, /keine der Leitungen/); assert.ok(b.log.some((x) => /Bus mit DP-Signal/.test(x)));
+});
+test('a search that breaks off without an answer does not claim one', async () => {
+  const { flow, t } = rig({}); await flow.check(); let n = 0;
+  t.fault = (op) => { if (op === 'i2c' && ++n === 1) throw new Error('weg'); };
+  const open = t.open.bind(t); t.open = async (id) => { const d = await open(id); d.claim = async () => { throw new Error('weg'); }; return d; };
+  await flow.searchDisplayHub(); assert.equal(flow.results.dphub.state, 'error'); assert.doesNotMatch(flow.results.dphub.why, /antwortet/);
+});
 test('a hub that fails half way is reported, not thrown', async () => {
   const hub = new Chip(fullImage(image([3, 12, 5]))); hub.run = () => { throw new Error('NAK'); };
   const { flow } = rig({ hub });
