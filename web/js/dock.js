@@ -1,7 +1,7 @@
 // The dock's chips. Every function takes an opened device from usb.js or sim.js.
 // Register numbers: Termux field logs, fwupd (synaptics-cxaudio, ccgx) and Linux ucsi_ccg.
 import { hex, same, compare, ccgVersion, hx3Version, cyusConfigOk } from './firmware.js';
-import { setLines } from './dphub.js';
+import { setLines, linesUp } from './dphub.js';
 import { sleep } from './usb.js';
 
 const chunks = (len, n) => Array.from({ length: Math.ceil(len / n) }, (_, i) => i * n);
@@ -104,7 +104,7 @@ export async function bridgeWrite(d, fw, progress, backup) {
    - A read nobody answers ends empty with note 25 01 00. After that the port stays dead
      until its pipes are cleared and it gets reset command 0xC9.
    - A one-byte write with stop to an address where nobody is still reports success. Only a read,
-     a longer write (a5 xx 00) without stop too, tells whether a chip is there.
+     a longer write (a5 xx 00), with or without stop, tells whether a chip is there.
    - Notes: bit 0 error, bit 2 nobody answered the address; the second byte counts what was not sent.
    - 32-byte reads timed out, 16 and 28 bytes worked. */
 export async function i2c(d) {
@@ -141,9 +141,11 @@ export async function i2c(d) {
     const step = async (name, fn) => { const t0 = Date.now(); try { const r = await fn(); out.push(`${name} ${r instanceof Uint8Array ? hex(r) || 'leer' : 'ok'}${t(t0)}`); return true; } catch { out.push(`${name} Fehler${t(t0)}`); return false; } };
     const state = async () => { const s = []; for (const mode of [0, 1]) try { s.push(hex(await d.vendorIn(0xc8, n << 15 | mode, 0, 3))); } catch { s.push('?'); } out.push('Status ' + s.join('/')); };
     if (await step('Schreibbefehl', () => d.vendorOut(0xc6, wv(n, addr, stop ? 1 : 0), data.length))) await step('Daten', () => d.bulkOut(ep[n].out, Uint8Array.from(data)));
-    await step('Meldung', () => d.bulkIn(ep[n].note, 3, 500)); await state();
-    if (await step('Lesebefehl', () => d.vendorOut(0xc7, wv(n, addr, 3), len))) await step('Antwort', () => d.bulkIn(ep[n].in, len, 1500));
-    await step('Meldung', () => d.bulkIn(ep[n].note, 3, 500)); await state();
+    let refused = false;
+    await step('Meldung', async () => { const r = await d.bulkIn(ep[n].note, 3, 500); refused = !!(r[0] & 1); return r; }); await state();
+    // After a refusal the port is dead, so a read would only cost time.
+    if (!refused && await step('Lesebefehl', () => d.vendorOut(0xc7, wv(n, addr, 3), len))) await step('Antwort', () => d.bulkIn(ep[n].in, len, 1500));
+    if (!refused) { await step('Meldung', () => d.bulkIn(ep[n].note, 3, 500)); await state(); }
     await recover(n);
     return out.join(', ');
   };
@@ -185,7 +187,7 @@ async function scanBus(bus, progress) {
   return found;
 }
 export async function dphubScan(d, report, wait = sleep, progress = () => {}) {
-  const bus = await i2c(d);
+  const bus = await i2c(d), before = await linesUp(d);
   const base = await scanBus(bus, (f) => progress(f / 2));
   report('Bus ohne gesetzte Leitungen: ' + describe(base));
   let raised = {};
@@ -195,7 +197,7 @@ export async function dphubScan(d, report, wait = sleep, progress = () => {}) {
     raised = await scanBus(bus, (f) => progress(0.5 + f / 2));
     report('Bus mit gesetzten Leitungen: ' + describe(raised));
   } finally {
-    await setLines(d, false, report);
+    await setLines(d, before, report);
   }
   const news = [];
   for (const port of [0, 1]) {

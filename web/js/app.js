@@ -102,7 +102,7 @@ function summary() {
   const write = d.unlock ? [['Display-Firmware schreiben …', confirmHub]] : [];
   const hubText = d.now ? `Display-Hub: Version ${d.version || 'unbekannt'}. ${d.unlock ? `Alle ${d.checks.length} Prüfungen sind bestanden, das Schreiben ist freigegeben.` : d.state === 'ok' ? 'Er ist aktuell.' : failedChecks(d)}\n\n`
     : looked ? `Display-Hub: ${d.why || WORD[d.state]} Bitte das Protokoll speichern und weitergeben.\n\n`
-    : 'Der Display-Hub war nicht dabei. Die Suche über I2C kann es versuchen, wenn ein Monitor angeschlossen und an ist.\n\n';
+    : 'Der Display-Hub war nicht dabei. Die Suche über I2C kann es versuchen, wenn ein Monitor am Dock ein Bild zeigt. Fragt Android nach „Display spiegeln“, stimme zu.\n\n';
   const extra = [...write, ...add, hub, ...(looked ? [LOG] : [])];
   if (!plan.length) {
     const open = PARTS.filter((id) => ['error', 'unknown', 'later'].includes(r[id]?.state));

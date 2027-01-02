@@ -146,6 +146,17 @@ test('broad search: only real answers count, a blocked port is called unusable, 
   assert.ok(b.log.some((x) => /^Leitung 7, Port 0: EEPROM 0x51 antwortet NICHT/.test(x)) && b.log.some((x) => /^Leitung 7, Port 1, 0x39 mit Stop: .*Meldung a50400/.test(x)));
   assert.equal(b.t.gpio, 0); assert.equal((await b.flow.check()).ccg4.state, 'ok');
 });
+test('lines that are up by themselves end up as they were, and every combination is tried', async () => {
+  const a = rig({ up: [10], noLine: [5, 6], blocks: true }); await a.flow.check(); await a.flow.searchDisplayHub();
+  assert.deepEqual([...a.t.lines], [10]);
+  for (const name of ['Alle Leitungen unten', 'Leitung 7', 'Leitung 10', 'Leitung 11', 'Leitung 7+10', 'Leitung 7+11', 'Leitung 10+11', 'Leitung 7+10+11']) assert.ok(a.log.some((x) => x.startsWith(name + ', Port 0')), name);
+});
+test('a silent hub with an open update is not examined: no line goes down', async () => {
+  const hub = oldHub(), r = await search(hub); hub.onWrite = () => { hub.bad = hub.erases ? 1 : 0; };
+  await assert.rejects(r.flow.writeDisplayHub(), /NICHT vom Strom/); hub.mute = () => true;
+  const open = r.t.open.bind(r.t); let down = 0; r.t.open = async (id) => { const d = await open(id), out = d.vendorOut; d.vendorOut = (q, v, l) => { if (q === 0xdb && !l) down++; return out(q, v, l); }; return d; };
+  await r.flow.searchDisplayHub(); assert.equal(r.flow.results.dphub.state, 'offsite'); assert.equal(down, 0); assert.equal(r.t.gpio, 1);
+});
 test('a search that breaks off without an answer does not claim one', async () => {
   const { flow, t } = rig({}); await flow.check(); let n = 0;
   t.fault = (op) => { if (op === 'i2c' && ++n === 1) throw new Error('weg'); };

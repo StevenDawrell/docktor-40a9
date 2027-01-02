@@ -43,12 +43,14 @@ export class SimTransport {
     const p = { old: 0x22, newer: 0x2d }[opts.ccg4] ?? 0x28;
     this.slots = [id(p), id(p)]; this.valid = [true, true]; this.running = 2; this.rows = new Map();
     this.hpi = { buf: new Uint8Array(256), intr: 0, resp: 0, flashing: false };
-    this.devices = new Set([AUDIO, DOCK]); this.notes = [[], []]; this.dead = [0, 0]; this.writes = []; this.gpio = 0; this.hubAddr = opts.dphub === 'found'; this.hub = opts.hub; this.blocks = opts.blocks; this.noLine = opts.noLine; // lines the dock refuses
+    this.devices = new Set([AUDIO, DOCK]); this.notes = [[], []]; this.dead = [0, 0]; this.writes = []; this.up = opts.up || []; this.lines = new Set(this.up); this.hubAddr = opts.dphub === 'found'; this.hub = opts.hub; this.blocks = opts.blocks; this.noLine = opts.noLine; // lines the dock refuses
   }
+  // 1 while a line is raised that is not up by itself
+  get gpio() { return [...this.lines].some((g) => !this.up.includes(g)) ? 1 : 0; }
   #tick(op) { this.fault(op); return new Promise((r) => (this.delay ? setTimeout(r, this.delay) : queueMicrotask(r))); }
   mode(id) { this.devices = new Set([AUDIO, id]); }
   powerCycle() {
-    this.notes = [[], []]; this.dead = [0, 0]; this.gpio = 0;
+    this.notes = [[], []]; this.dead = [0, 0]; this.lines = new Set(this.up);
     if (this.devices.has(LOADER) && sum(this.flash.subarray(0x2200, 0x2200 + this.fw.bridge.payload.length)) !== sum(this.fw.bridge.payload)) return; // stays in boot loader
     if (this.flashed) { this.sig = this.fw.bridge.sig.slice(); this.build = 23; }
     const best = this.fresh ?? this.running; // boots the image written last, if valid
@@ -140,12 +142,12 @@ export class SimTransport {
       };
       d.vendorOut = async (req, v, len) => {
         await alive('i2c');
-        if (req === 0xdb) { if (s.noLine?.includes(v)) stall('gpio'); s.gpio = len; return; } // wValue=gpio, wIndex=value(len arg)
+        if (req === 0xdb) { if (s.noLine?.includes(v)) stall('gpio'); s.lines[len ? 'add' : 'delete'](v); return; } // wValue=gpio, wIndex=value(len arg)
         if (req === 0xc9) { const n = v >> 15, m = v & 1; if (dead[n] & 4) { dead[n] |= 1 << m; if (dead[n] === 15) dead[n] = 0; } return; }
         if (req !== 0xc6 && req !== 0xc7) stall('req');
         job = { rd: req === 0xc7, port: v >> 15, addr: v >> 8 & 127, len, stop: v & 1 };
       };
-      d.vendorIn = async (req, v) => { await alive('i2c'); if (req === 0xda) return s.noLine?.includes(v) ? stall('gpio') : Uint8Array.of(0, s.gpio); if (req !== 0xc8) stall('req'); return Uint8Array.of(dead[v >> 15] ? 0x25 : 0, 0, 0); };
+      d.vendorIn = async (req, v) => { await alive('i2c'); if (req === 0xda) return s.noLine?.includes(v) ? stall('gpio') : Uint8Array.of(0, +s.lines.has(v)); if (req !== 0xc8) stall('req'); return Uint8Array.of(dead[v >> 15] ? 0x25 : 0, 0, 0); };
       d.bulkOut = async (e, b) => {
         await alive('i2c');
         if (!job || job.rd || b.length !== job.len || e !== [1, 4][job.port]) stall('bulk');
