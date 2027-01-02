@@ -92,8 +92,13 @@ final class UsbBridge {
             for (int i = 0; i < dev.getInterfaceCount(); i++) {
                 UsbInterface itf = dev.getInterface(i);
                 if (itf.getId() != a.getInt(1) || !con.setInterface(itf)) continue;
-                for (int e = 0; e < itf.getEndpointCount(); e++)
-                    check(con.controlTransfer(0x02, 1, 0, itf.getEndpoint(e).getAddress(), null, 0, 1000));
+                // All of them before any complaint: one left out would stay out of step.
+                String failed = "";
+                for (int e = 0; e < itf.getEndpointCount(); e++) {
+                    int addr = itf.getEndpoint(e).getAddress();
+                    if (con.controlTransfer(0x02, 1, 0, addr, null, 0, 1000) < 0) failed += " 0x" + Integer.toHexString(addr);
+                }
+                if (failed.length() > 0) throw new IOException("USB-Kanal ließ sich nicht zurücksetzen:" + failed);
                 return "";
             }
             throw new IOException("USB-Schnittstelle ließ sich nicht zurücksetzen.");

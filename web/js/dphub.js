@@ -296,7 +296,7 @@ export async function diagnose(d, bus, { log = () => {}, progress = () => {}, us
     if (!hit) { lines = await setLines(d, true, log); await wait(5000); log('Suche mit gesetzten Leitungen, wie bei Lenovos Display-Update'); hit = await find(bus, wait, log); say(hit); }
     if (!hit && !lines.length) return { state: 'offsite', why: 'Das Dock hat keine der Leitungen für den Display-Hub angenommen. Ohne sie antwortet er nicht.' };
     if (!hit && bus.trace && !hold()) { log(`Genaue Untersuchung, Leitungen einzeln und zusammen. Von selbst oben: ${before.join(', ') || 'keine'}`); ({ hit, sound } = await examine(d, bus, lines, wait, log, progress)); if (hit) say(hit); }
-    if (!hit && sound) return { state: 'offsite', why: 'Alle Messungen waren sauber, und auf der Adresse des Display-Hubs antwortet niemand. Über USB ist er so nicht erreichbar.' };
+    if (!hit && sound) return { state: 'offsite', why: 'Alle Messungen waren sauber, und auf der Adresse des Display-Hubs antwortet niemand. In diesem Zustand ist er über USB nicht erreichbar. Zeigte der Monitor dabei kein Bild, kann der Hub auch geschlafen haben.' };
     if (!hit) return { state: 'offsite', why: 'Der Display-Hub hat über USB nicht verwertbar geantwortet. Ein Monitor muss ein Bild zeigen: Fragt Android nach „Display spiegeln“, stimme zu.' };
     const r = await inspect(hit.hub, progress, log, goal);
     if (use) await use(hit.hub, r);
